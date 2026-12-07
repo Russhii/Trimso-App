@@ -1,0 +1,15 @@
+{
+    "java.configuration.updateBuildConfiguration": "interactive",
+    "files.exclude": {
+        "**/build/": true
+    },
+    "files.watcherExclude": {
+        "**/build/**": true,
+        "**/ios/Pods/**": true,
+        "**/.symlinks/**": true
+    },
+    "dart.analysisExcludedFolders": [
+        "build",
+        "ios"
+    ]
+}

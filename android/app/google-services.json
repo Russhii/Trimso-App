@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "294768462523",
+    "project_id": "barber-app-d342a",
+    "storage_bucket": "barber-app-d342a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:294768462523:android:8bc190deba2d49ccf7b79e",
+        "android_client_info": {
+          "package_name": "com.app.trimso"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "294768462523-ijkd535a5g4q86sfg7eg9q43i65g9sv6.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAjz39I37hd2OIpbh8qX55hDD_KTVmi0X0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "294768462523-ijkd535a5g4q86sfg7eg9q43i65g9sv6.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

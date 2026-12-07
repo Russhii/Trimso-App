@@ -3,9 +3,15 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+<<<<<<< HEAD
   audioplayers_linux
   file_selector_linux
   gtk
+=======
+  app_links_linux
+  audioplayers_linux
+  file_selector_linux
+>>>>>>> ae3954f (Save local Trimso changes)
   open_file_linux
   url_launcher_linux
 )

@@ -5,7 +5,10 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
 
 import 'admin_page.dart';
+<<<<<<< HEAD
 import 'admin_platform_charges_page.dart';
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
 import 'login_page.dart';
 import 'admin_moderation_page.dart';
 
@@ -23,7 +26,10 @@ class _AdminNavigationWrapperState extends State<AdminNavigationWrapper> {
   static const List<Widget> _pages = <Widget>[
     DashboardScreen(),
     AdminPage(),
+<<<<<<< HEAD
     AdminPlatformChargesPage(),
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
   ];
 
   void _onItemTapped(int index) {
@@ -43,8 +49,11 @@ class _AdminNavigationWrapperState extends State<AdminNavigationWrapper> {
               icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
           BottomNavigationBarItem(
               icon: Icon(Icons.manage_accounts_rounded), label: 'Management'),
+<<<<<<< HEAD
           BottomNavigationBarItem(
               icon: Icon(Icons.currency_rupee_rounded), label: 'Charges'),
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
         ],
         currentIndex: _selectedIndex,
         selectedItemColor: primaryTeal,
@@ -110,6 +119,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     int salonsCount = 0;
     int flaggedCount = 0;
 
+<<<<<<< HEAD
     // 1. Fetch Platform Revenue (ONLY platform_booking_charge is platform revenue)
     try {
       var revenueQuery = _supabase
@@ -117,6 +127,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           .select('platform_booking_charge')
           .neq('status', 'cancelled')
           .neq('status', 'rejected');
+=======
+    // 1. Fetch Revenue
+    try {
+      var revenueQuery = _supabase
+          .from('bookings')
+          .select('price, addons')
+          .eq('status', 'completed');
+>>>>>>> ae3954f (Save local Trimso changes)
 
       if (startIso != null) {
         revenueQuery = revenueQuery.gte('created_at', startIso);
@@ -124,11 +142,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       final revenueRows = await revenueQuery;
       for (final row in revenueRows) {
+<<<<<<< HEAD
         totalRevenue +=
             (row['platform_booking_charge'] as num?)?.toDouble() ?? 0.0;
       }
     } catch (e) {
       debugPrint("❌ Error fetching platform revenue statistics: $e");
+=======
+        totalRevenue += (row['price'] as num?)?.toDouble() ?? 0.0;
+        final addons = row['addons'] as List<dynamic>? ?? [];
+        for (var addon in addons) {
+          if (addon['status'] == 'accepted') {
+            totalRevenue += (addon['price'] as num?)?.toDouble() ?? 0.0;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("❌ Error fetching total revenue statistics: $e");
+>>>>>>> ae3954f (Save local Trimso changes)
     }
 
     // 2. Fetch Bookings
@@ -147,11 +178,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
       debugPrint("❌ Error fetching bookings count statistics: $e");
     }
 
+<<<<<<< HEAD
     // 3. Fetch Shop Revenue (Salon's own service earnings, excluding platform charge)
     try {
       var shopRevenueQuery = _supabase
           .from('bookings')
           .select('salon_id, price, amount_payable_to_salon, barber_shops!inner(name)')
+=======
+    // 3. Fetch Shop Revenue
+    try {
+      var shopRevenueQuery = _supabase
+          .from('bookings')
+          .select('salon_id, price, barber_shops!inner(name)')
+>>>>>>> ae3954f (Save local Trimso changes)
           .eq('status', 'completed');
 
       if (startIso != null) {
@@ -167,10 +206,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
         final name = ((row['barber_shops'] as Map?) ?? {})['name'] as String? ??
             'Unknown Salon';
+<<<<<<< HEAD
         final price =
             ((row['amount_payable_to_salon'] ?? row['price']) as num?)
                     ?.toDouble() ??
                 0.0;
+=======
+        final price = (row['price'] as num?)?.toDouble() ?? 0.0;
+>>>>>>> ae3954f (Save local Trimso changes)
 
         shopMap.putIfAbsent(salonId, () => {'name': name, 'total_revenue': 0.0});
         shopMap[salonId]!['total_revenue'] =
@@ -497,7 +540,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             children: [
                               Expanded(
                                 child: _StatCard(
+<<<<<<< HEAD
                                   "Platform Revenue",
+=======
+                                  "Total Revenue",
+>>>>>>> ae3954f (Save local Trimso changes)
                                   "₹${revenue.toStringAsFixed(0)}",
                                   Icons.currency_rupee_rounded,
                                   Colors.green.shade700,
@@ -521,7 +568,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             children: [
                               Expanded(
                                 child: _StatCard(
+<<<<<<< HEAD
                                   "Avg. Platform Charge",
+=======
+                                  "Avg. Booking Value",
+>>>>>>> ae3954f (Save local Trimso changes)
                                   "₹${avg.toStringAsFixed(0)}",
                                   Icons.trending_up,
                                   Colors.purple.shade700,

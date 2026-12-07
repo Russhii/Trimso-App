@@ -24,13 +24,19 @@ class RazorpayOrderResult {
   final String orderId;
   final int amountPaise;
   final String currency;
+<<<<<<< HEAD
   final bool freeBooking;
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
 
   const RazorpayOrderResult({
     required this.orderId,
     required this.amountPaise,
     required this.currency,
+<<<<<<< HEAD
     this.freeBooking = false,
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
   });
 }
 
@@ -89,7 +95,11 @@ class PaymentService {
   }
 
   Future<RazorpayOrderResult> createOrder({
+<<<<<<< HEAD
     required double platformChargeRupees,
+=======
+    required double amountRupees,
+>>>>>>> ae3954f (Save local Trimso changes)
     required dynamic salonId,
     required List<dynamic> serviceIds,
     String? couponCode,
@@ -101,7 +111,16 @@ class PaymentService {
       );
     }
 
+<<<<<<< HEAD
     final int clientAmountPaise = (platformChargeRupees * 100).round();
+=======
+    final int clientAmountPaise = (amountRupees * 100).round();
+    if (clientAmountPaise < 100) {
+      throw const PaymentException(
+        'Minimum online payment amount is ₹1.00.',
+      );
+    }
+>>>>>>> ae3954f (Save local Trimso changes)
 
     try {
       final res = await Supabase.instance.client.functions.invoke(
@@ -125,10 +144,15 @@ class PaymentService {
         throw PaymentException(errMsg);
       }
 
+<<<<<<< HEAD
       final bool isFreeBooking = data['free_booking'] == true ||
           ((data['amount'] as num?)?.toInt() ?? clientAmountPaise) == 0;
       final orderId = (data['order_id'] ?? '').toString().trim();
       if (!isFreeBooking && orderId.isEmpty) {
+=======
+      final orderId = (data['order_id'] ?? '').toString().trim();
+      if (orderId.isEmpty) {
+>>>>>>> ae3954f (Save local Trimso changes)
         throw const PaymentException(
           'Payment order ID missing from server response.',
         );
@@ -142,7 +166,10 @@ class PaymentService {
         orderId: orderId,
         amountPaise: serverAmount,
         currency: currency,
+<<<<<<< HEAD
         freeBooking: isFreeBooking,
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
       );
     } on PaymentException {
       rethrow;
@@ -203,6 +230,7 @@ class PaymentService {
     required dynamic salonId,
     required String serviceName,
     required double price,
+<<<<<<< HEAD
     required double serviceAmount,
     required double couponDiscount,
     required double amountPayableToSalon,
@@ -210,6 +238,8 @@ class PaymentService {
     required double totalBookingAmount,
     String? platformChargeCity,
     int? platformChargeConfigId,
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
     required DateTime bookingDate,
     required DateTime endTime,
     dynamic staffId,
@@ -232,6 +262,7 @@ class PaymentService {
           'salon_id': salonId,
           'service_name': serviceName,
           'price': price,
+<<<<<<< HEAD
           'service_amount': serviceAmount,
           'coupon_discount': couponDiscount,
           'amount_payable_to_salon': amountPayableToSalon,
@@ -239,6 +270,8 @@ class PaymentService {
           'total_booking_amount': totalBookingAmount,
           'platform_charge_city': platformChargeCity,
           'platform_charge_config_id': platformChargeConfigId,
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
           'booking_date': bookingDate.toUtc().toIso8601String(),
           'end_time': endTime.toUtc().toIso8601String(),
           'staff_id': staffId,

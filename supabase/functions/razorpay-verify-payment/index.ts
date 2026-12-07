@@ -107,6 +107,7 @@ serve(async (req) => {
       idempotency_key,
       salon_id,
       service_name,
+<<<<<<< HEAD
       price,
       service_amount,
       coupon_discount,
@@ -115,6 +116,8 @@ serve(async (req) => {
       total_booking_amount,
       platform_charge_city,
       platform_charge_config_id,
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
       booking_date,
       end_time,
       staff_id,
@@ -143,7 +146,11 @@ serve(async (req) => {
       );
     }
 
+<<<<<<< HEAD
     // Fetch authoritative order details from Razorpay to verify paid platform charge
+=======
+    // Fetch authoritative order details from Razorpay to verify paid amount & ownership
+>>>>>>> ae3954f (Save local Trimso changes)
     const rzpAuth = `Basic ${btoa(`${keyId}:${keySecret}`)}`;
     const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpay_order_id}`, {
       headers: { Authorization: rzpAuth },
@@ -165,6 +172,7 @@ serve(async (req) => {
       );
     }
 
+<<<<<<< HEAD
     // Authoritative platform charge collected online
     const verifiedPlatformCharge = paidAmountPaise / 100;
     const orderNotes = orderData.notes ?? {};
@@ -194,6 +202,9 @@ serve(async (req) => {
     const resolvedConfigId = rawConfigId !== undefined && rawConfigId !== null && rawConfigId !== ""
       ? Number(rawConfigId)
       : null;
+=======
+    const verifiedPriceRupees = paidAmountPaise / 100;
+>>>>>>> ae3954f (Save local Trimso changes)
 
     const { data: bookingResult, error: bookingErr } = await supabase.rpc(
       "create_booking_safe",
@@ -202,12 +213,17 @@ serve(async (req) => {
         p_user_id: user.id,
         p_salon_id: salon_id,
         p_service_name: service_name,
+<<<<<<< HEAD
         p_price: resolvedSalonPayable,
+=======
+        p_price: verifiedPriceRupees,
+>>>>>>> ae3954f (Save local Trimso changes)
         p_booking_date: booking_date,
         p_end_time: end_time,
         p_payment_id: razorpay_payment_id,
         p_payment_status: "paid",
         p_staff_id: staff_id || null,
+<<<<<<< HEAD
         p_service_amount: resolvedServiceAmount,
         p_coupon_discount: resolvedCouponDiscount,
         p_amount_payable_to_salon: resolvedSalonPayable,
@@ -215,6 +231,8 @@ serve(async (req) => {
         p_total_booking_amount: resolvedTotalAmount,
         p_platform_charge_city: resolvedCity,
         p_platform_charge_config_id: resolvedConfigId,
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
       },
     );
 

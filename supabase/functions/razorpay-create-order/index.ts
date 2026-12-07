@@ -74,6 +74,7 @@ serve(async (req) => {
       notes,
     } = payload ?? {};
 
+<<<<<<< HEAD
     if (!salon_id) {
       return jsonResponse(
         { success: false, error: "salon_id is required to determine platform booking charge." },
@@ -87,6 +88,13 @@ serve(async (req) => {
 
     // Recompute authoritative service amount & coupon discount from DB
     if (Array.isArray(service_ids) && service_ids.length > 0) {
+=======
+    let authoritativeAmountPaise =
+      typeof rawAmount === "number" ? Math.round(rawAmount) : 0;
+
+    // Recompute authoritative price from DB when salon_id + service_ids are supplied
+    if (salon_id && Array.isArray(service_ids) && service_ids.length > 0) {
+>>>>>>> ae3954f (Save local Trimso changes)
       const { data: servicesData, error: servicesErr } = await supabase
         .from("services")
         .select("id, price")
@@ -107,7 +115,11 @@ serve(async (req) => {
         );
       }
 
+<<<<<<< HEAD
       serviceAmount = servicesData.reduce(
+=======
+      const subtotal = servicesData.reduce(
+>>>>>>> ae3954f (Save local Trimso changes)
         (sum, s) => sum + Number(s.price ?? 0),
         0,
       );
@@ -127,13 +139,20 @@ serve(async (req) => {
           String(shopData.offer_coupon_code ?? "").trim().toUpperCase() === normalizedCode
         ) {
           const minAmount = Number(shopData.offer_min_amount ?? 0);
+<<<<<<< HEAD
           if (serviceAmount >= minAmount) {
             const pct = Number(shopData.offer_percentage ?? 0);
             discount = serviceAmount * (pct / 100);
+=======
+          if (subtotal >= minAmount) {
+            const pct = Number(shopData.offer_percentage ?? 0);
+            discount = subtotal * (pct / 100);
+>>>>>>> ae3954f (Save local Trimso changes)
           }
         }
       }
 
+<<<<<<< HEAD
       effectiveDiscount = Math.min(discount, serviceAmount);
       amountPayableToSalon = Math.max(0, Number((serviceAmount - effectiveDiscount).toFixed(2)));
     }
@@ -176,11 +195,21 @@ serve(async (req) => {
         platform_charge_city: platformChargeCity,
         platform_charge_config_id: platformChargeConfigId,
       });
+=======
+      const effectiveDiscount = Math.min(discount, subtotal);
+      const platformFee = subtotal > 0 ? 5.0 : 0.0;
+      const grandTotal = Math.max(0, subtotal - effectiveDiscount + platformFee);
+      authoritativeAmountPaise = Math.round(grandTotal * 100);
+>>>>>>> ae3954f (Save local Trimso changes)
     }
 
     if (!Number.isInteger(authoritativeAmountPaise) || authoritativeAmountPaise < 100) {
       return jsonResponse(
+<<<<<<< HEAD
         { success: false, error: "Invalid platform charge. Minimum online payment is 100 paise (₹1)." },
+=======
+        { success: false, error: "Invalid amount. Minimum online payment is 100 paise (₹1)." },
+>>>>>>> ae3954f (Save local Trimso changes)
         400,
       );
     }
@@ -192,12 +221,17 @@ serve(async (req) => {
     const sanitizedNotes: Record<string, string> = { user_id: user.id };
     if (notes && typeof notes === "object") {
       for (const [k, v] of Object.entries(notes)) {
+<<<<<<< HEAD
         if (Object.keys(sanitizedNotes).length >= 8) break;
+=======
+        if (Object.keys(sanitizedNotes).length >= 15) break;
+>>>>>>> ae3954f (Save local Trimso changes)
         if (v !== null && v !== undefined) {
           sanitizedNotes[String(k).slice(0, 64)] = String(v).slice(0, 255);
         }
       }
     }
+<<<<<<< HEAD
     sanitizedNotes.service_amount = serviceAmount.toFixed(2);
     sanitizedNotes.coupon_discount = effectiveDiscount.toFixed(2);
     sanitizedNotes.amount_payable_to_salon = amountPayableToSalon.toFixed(2);
@@ -207,6 +241,8 @@ serve(async (req) => {
     if (platformChargeConfigId !== null && platformChargeConfigId !== undefined) {
       sanitizedNotes.platform_charge_config_id = String(platformChargeConfigId);
     }
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
 
     const authHeaderRzp = `Basic ${btoa(`${keyId}:${keySecret}`)}`;
     const razorpayRes = await fetch("https://api.razorpay.com/v1/orders", {
@@ -238,11 +274,15 @@ serve(async (req) => {
 
     return jsonResponse({
       success: true,
+<<<<<<< HEAD
       free_booking: false,
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
       order_id: razorpayData.id,
       amount: razorpayData.amount,
       currency: razorpayData.currency,
       receipt: razorpayData.receipt,
+<<<<<<< HEAD
       service_amount: serviceAmount,
       coupon_discount: effectiveDiscount,
       amount_payable_to_salon: amountPayableToSalon,
@@ -250,6 +290,8 @@ serve(async (req) => {
       total_booking_amount: totalBookingAmount,
       platform_charge_city: platformChargeCity,
       platform_charge_config_id: platformChargeConfigId,
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
     });
   } catch (e) {
     return jsonResponse({ success: false, error: `Server error: ${e}` }, 500);

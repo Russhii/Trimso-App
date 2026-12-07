@@ -280,12 +280,16 @@ class BookingCard extends StatelessWidget {
       final shopName = shopData['name'] ?? 'Barber Shop';
       final shopAddress = shopData['address'] ?? 'Local Barber';
       final serviceName = booking['service_name'] ?? 'Service';
+<<<<<<< HEAD
       final basePrice =
           ((booking['amount_payable_to_salon'] ?? booking['price']) as num?)
                   ?.toDouble() ??
               0.0;
       final platformCharge =
           (booking['platform_booking_charge'] as num?)?.toDouble() ?? 0.0;
+=======
+      final basePrice = (booking['price'] as num?)?.toDouble() ?? 0.0;
+>>>>>>> ae3954f (Save local Trimso changes)
       final bookingId = booking['id']?.toString() ?? '000';
 
       final DateTime dateTime =
@@ -303,7 +307,11 @@ class BookingCard extends StatelessWidget {
         addonsTotal += (a['price'] as num?)?.toDouble() ?? 0.0;
       }
 
+<<<<<<< HEAD
       final double grandTotal = basePrice + addonsTotal + platformCharge;
+=======
+      final double grandTotal = basePrice + addonsTotal;
+>>>>>>> ae3954f (Save local Trimso changes)
       final double taxableValue = grandTotal / 1.18;
       final double gstAmount = grandTotal - taxableValue;
 
@@ -402,9 +410,13 @@ class BookingCard extends StatelessWidget {
                   },
                   data: [
                     ['Description', 'Amount (INR)'],
+<<<<<<< HEAD
                     ['$serviceName (Salon Payable)', basePrice.toStringAsFixed(2)],
                     if (platformCharge > 0)
                       ['Platform Booking Charge', platformCharge.toStringAsFixed(2)],
+=======
+                    [serviceName, basePrice.toStringAsFixed(2)],
+>>>>>>> ae3954f (Save local Trimso changes)
                     ...acceptedAddons.map((addon) => [
                           'Add-on: ${addon['name']}',
                           (addon['price'] as num).toDouble().toStringAsFixed(2)
@@ -893,9 +905,13 @@ class BookingCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
+<<<<<<< HEAD
                   paymentStatus == 'paid'
                       ? "Platform Charge Paid Online"
                       : "Pay at Salon",
+=======
+                  paymentStatus == 'paid' ? "Paid Online" : "Pay at Salon",
+>>>>>>> ae3954f (Save local Trimso changes)
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
@@ -906,6 +922,7 @@ class BookingCard extends StatelessWidget {
                   ),
                 ),
               ),
+<<<<<<< HEAD
               if (booking['amount_payable_to_salon'] != null ||
                   booking['price'] != null)
                 Text(
@@ -939,6 +956,10 @@ class BookingCard extends StatelessWidget {
                 ],
               ),
             ),
+=======
+            ],
+          ),
+>>>>>>> ae3954f (Save local Trimso changes)
           if (addons.isNotEmpty) ...[
             const Divider(height: 24),
             Text(

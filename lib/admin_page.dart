@@ -800,14 +800,22 @@ class _AdminPageState extends State<AdminPage>
       for (final shop in shopsRes) {
         final revenueRes = await _supabase
             .from('bookings')
+<<<<<<< HEAD
             .select('price, amount_payable_to_salon, addons')
+=======
+            .select('price, addons')
+>>>>>>> ae3954f (Save local Trimso changes)
             .eq('salon_id', shop['id'])
             .eq('status', 'completed');
         double total = 0.0;
         for (var row in revenueRes) {
+<<<<<<< HEAD
           total += ((row['amount_payable_to_salon'] ?? row['price']) as num?)
                   ?.toDouble() ??
               0.0;
+=======
+          total += (row['price'] as num?)?.toDouble() ?? 0.0;
+>>>>>>> ae3954f (Save local Trimso changes)
           final addons = row['addons'] as List<dynamic>? ?? [];
           for (var addon in addons) {
             if (addon['status'] == 'accepted') {

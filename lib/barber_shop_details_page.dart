@@ -6,7 +6,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
 import 'map_page.dart';
 import 'owner_home_page.dart';
+<<<<<<< HEAD
 import 'platform_charge_service.dart';
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
 
 class BarberShopDetailsPage extends StatefulWidget {
   final int? shopId;
@@ -34,10 +37,13 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
 
   double? _latitude;
   double? _longitude;
+<<<<<<< HEAD
   int? _cityId;
   String? _cityName;
   String? _stateName;
   String? _countryName;
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
   bool _isSaving = false;
   bool _isLoadingData = true;
 
@@ -67,7 +73,11 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
     try {
       final shopData = await Supabase.instance.client
           .from('barber_shops')
+<<<<<<< HEAD
           .select('*, cities(name, state, country)')
+=======
+          .select()
+>>>>>>> ae3954f (Save local Trimso changes)
           .eq('id', widget.shopId!)
           .single();
 
@@ -92,6 +102,7 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
           _floorCtrl.text = shopData['floor_no'] ?? '';
           _latitude = shopData['latitude'];
           _longitude = shopData['longitude'];
+<<<<<<< HEAD
           _cityId = (shopData['city_id'] as num?)?.toInt();
           final cityObj = shopData['cities'] as Map<String, dynamic>?;
           _cityName = cityObj?['name']?.toString() ??
@@ -100,6 +111,8 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
               );
           _stateName = cityObj?['state']?.toString();
           _countryName = cityObj?['country']?.toString() ?? 'India';
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
           _selectedGenderType = shopData['target_gender'];
 
           if (shopData['image_urls'] != null) {
@@ -206,6 +219,7 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
       final openingHours =
           '${_formatTimeOfDay(_openingTime)} - ${_formatTimeOfDay(_closingTime)}';
 
+<<<<<<< HEAD
       final String? resolvedCityInput = (_cityName != null && _cityName!.trim().isNotEmpty)
           ? _cityName!.trim()
           : PlatformChargeService.extractCityFromAddress(_locationCtrl.text.trim());
@@ -219,12 +233,17 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
         ) ?? _cityId;
       }
 
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
       final Map<String, dynamic> shopData = {
         'owner_id': userId,
         'name': _shopNameCtrl.text.trim(),
         'shop_phone': _shopPhoneCtrl.text.trim(),
         'address': _locationCtrl.text.trim(),
+<<<<<<< HEAD
         if (resolvedCityId != null) 'city_id': resolvedCityId,
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
         'building_name': _buildingCtrl.text.trim(),
         'floor_no': _floorCtrl.text.trim(),
         'latitude': _latitude,
@@ -354,6 +373,7 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
     final result = await Navigator.push(context,
         MaterialPageRoute(builder: (context) => const MapPickerPage()));
     if (result != null && result is Map<String, dynamic>) {
+<<<<<<< HEAD
       final pickedAddress = result['address']?.toString() ?? '';
       final rawCity = result['city']?.toString();
       final extractedCity = (rawCity != null && rawCity.trim().isNotEmpty)
@@ -368,6 +388,12 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
         _stateName = result['state']?.toString();
         _countryName = result['country']?.toString() ?? 'India';
         _cityId = null;
+=======
+      setState(() {
+        _locationCtrl.text = result['address'] ?? '';
+        _latitude = result['lat'];
+        _longitude = result['lng'];
+>>>>>>> ae3954f (Save local Trimso changes)
       });
     }
   }
@@ -430,6 +456,7 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
                   ),
                 ),
               ),
+<<<<<<< HEAD
               if (_cityName != null && _cityName!.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Container(
@@ -455,6 +482,8 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
                   ),
                 ),
               ],
+=======
+>>>>>>> ae3954f (Save local Trimso changes)
               const SizedBox(height: 16),
               Row(children: [
                 Expanded(child: _buildTextField("Building", _buildingCtrl)),

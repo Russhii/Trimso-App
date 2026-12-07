@@ -1622,10 +1622,14 @@ class _AcceptedBookingsTabState extends State<_AcceptedBookingsTab> {
     final bookingId = booking['id'];
     final salonId = widget.selectedShop['id'];
 
+<<<<<<< HEAD
     double bookingRevenue =
         ((booking['amount_payable_to_salon'] ?? booking['price']) as num?)
                 ?.toDouble() ??
             0.0;
+=======
+    double bookingRevenue = (booking['price'] as num?)?.toDouble() ?? 0.0;
+>>>>>>> ae3954f (Save local Trimso changes)
     final addons = booking['addons'] as List<dynamic>? ?? [];
     for (var addon in addons) {
       if (addon['status'] == 'accepted') {
@@ -2157,7 +2161,11 @@ class _MyShopTabState extends State<_MyShopTab> {
 
       final res = await Supabase.instance.client
           .from('bookings')
+<<<<<<< HEAD
           .select('price, amount_payable_to_salon, status, addons')
+=======
+          .select('price, status, addons')
+>>>>>>> ae3954f (Save local Trimso changes)
           .eq('salon_id', shopId)
           .neq('status', 'rejected');
 
@@ -2167,9 +2175,13 @@ class _MyShopTabState extends State<_MyShopTab> {
 
       for (var b in list) {
         if (b['status'] == 'completed') {
+<<<<<<< HEAD
           revenue += ((b['amount_payable_to_salon'] ?? b['price']) as num?)
                   ?.toDouble() ??
               0;
+=======
+          revenue += (b['price'] as num?)?.toDouble() ?? 0;
+>>>>>>> ae3954f (Save local Trimso changes)
           final addons = b['addons'] as List<dynamic>? ?? [];
           for (var addon in addons) {
             if (addon['status'] == 'accepted') {
@@ -3093,11 +3105,15 @@ class _BookingCard extends StatelessWidget {
     final initials = name.isNotEmpty ? name[0].toUpperCase() : '?';
 
     final service = booking['service_name'] ?? 'Service';
+<<<<<<< HEAD
     final price = ((booking['amount_payable_to_salon'] ?? booking['price']) as num?)
             ?.toDouble() ??
         0.0;
     final platformCharge =
         (booking['platform_booking_charge'] as num?)?.toDouble();
+=======
+    final price = (booking['price'] as num?)?.toDouble() ?? 0.0;
+>>>>>>> ae3954f (Save local Trimso changes)
     final dt = DateTime.parse(booking['booking_date']).toLocal();
     final dateStr = DateFormat('d MMM • h:mm a').format(dt);
     final paymentStatus = booking['payment_status'] ?? 'pending';
@@ -3248,6 +3264,7 @@ class _BookingCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
+<<<<<<< HEAD
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -3276,6 +3293,15 @@ class _BookingCard extends StatelessWidget {
                         ),
                       ),
                   ],
+=======
+                Text(
+                  "₹${price.toStringAsFixed(0)}",
+                  style: GoogleFonts.poppins(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: isReschedule ? primaryTeal : accentOrange,
+                  ),
+>>>>>>> ae3954f (Save local Trimso changes)
                 ),
               ],
             ),

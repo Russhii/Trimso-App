@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -40,6 +41,7 @@ class _FillProfilePageState extends State<FillProfilePage> {
 
   bool _isLoading = false;
   bool _phoneError = false;
+  String _phoneErrorMsg = "Enter a valid phone number";
 
   final picker = ImagePicker();
 
@@ -55,11 +57,19 @@ class _FillProfilePageState extends State<FillProfilePage> {
     }
   }
 
+  @override
+  void dispose() {
+    _fullNameCtrl.dispose();
+    _usernameCtrl.dispose();
+    _emailCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadExistingProfile() async {
     setState(() => _isLoading = true);
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) {
-      Navigator.pop(context);
+      if (mounted) Navigator.pop(context);
       return;
     }
     try {
@@ -69,28 +79,48 @@ class _FillProfilePageState extends State<FillProfilePage> {
           .eq('id', user.id)
           .maybeSingle();
       if (response != null && mounted) {
+        final rawPhone = (response['phone'] ?? '').toString().trim();
+        final rawGender = (response['gender'] ?? 'Male').toString().trim();
+        final normalizedGender = ['Male', 'Female', 'Other'].firstWhere(
+          (g) => g.toLowerCase() == rawGender.toLowerCase(),
+          orElse: () => 'Male',
+        );
+        final rawUserType =
+            (response['user_type'] ?? 'Customer').toString().trim();
+        final normalizedUserType = ['Customer', 'Barber'].firstWhere(
+          (u) => u.toLowerCase() == rawUserType.toLowerCase(),
+          orElse: () => 'Customer',
+        );
+
         setState(() {
-          _fullNameCtrl.text = response['full_name'] ?? '';
-          _usernameCtrl.text = response['username'] ?? '';
-          _existingPhone = response['phone'];
+          _fullNameCtrl.text = (response['full_name'] ?? '').toString();
+          _usernameCtrl.text = (response['username'] ?? '').toString();
+          _existingPhone = rawPhone;
+          _fullPhoneNumber = rawPhone.isNotEmpty ? rawPhone : null;
           _selectedDate = response['birthday'] != null
-              ? DateTime.tryParse(response['birthday'])
+              ? DateTime.tryParse(response['birthday'].toString())
               : null;
-          _gender = response['gender'] ?? 'Male';
-          _userType = response['user_type'] ?? 'Customer';
-          _existingAvatarUrl = response['avatar_url'];
+          _gender = normalizedGender;
+          _userType = normalizedUserType;
+          _existingAvatarUrl = response['avatar_url']?.toString();
           _isLoading = false;
         });
-      } else {
+      } else if (mounted) {
         setState(() => _isLoading = false);
       }
     } catch (e) {
+      debugPrint("Error loading existing profile: $e");
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
   Future<void> _pickImage() async {
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
+    final pickedFile = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 75,
+      maxWidth: 1024,
+      maxHeight: 1024,
+    );
     if (pickedFile != null && mounted) {
       setState(() => _profileImage = File(pickedFile.path));
     }
@@ -115,10 +145,30 @@ class _FillProfilePageState extends State<FillProfilePage> {
     }
   }
 
-  bool _isValidIndianMobile(String? phone) {
-    if (phone == null || phone.isEmpty) return false;
-    String cleaned = phone.replaceAll(RegExp(r'^\+?91'), '').trim();
-    return RegExp(r'^[6-9]\d{9}$').hasMatch(cleaned);
+  bool _isValidPhoneNumber(String? phone) {
+    if (phone == null || phone.trim().isEmpty) {
+      _phoneErrorMsg = "Phone number is required";
+      return false;
+    }
+    final cleaned = phone.replaceAll(RegExp(r'\s+'), '');
+    if (cleaned.startsWith('+91') || !cleaned.startsWith('+')) {
+      final local = cleaned.replaceFirst(RegExp(r'^\+?91'), '');
+      if (!RegExp(r'^[6-9]\d{9}$').hasMatch(local)) {
+        _phoneErrorMsg = "Enter a valid 10-digit Indian mobile number";
+        return false;
+      }
+      return true;
+    }
+    if (!RegExp(r'^\+[1-9]\d{6,14}$').hasMatch(cleaned)) {
+      _phoneErrorMsg = "Enter a valid international phone number";
+      return false;
+    }
+    return true;
+  }
+
+  String _extractLocalPhoneDigits(String? phone) {
+    if (phone == null || phone.isEmpty) return '';
+    return phone.replaceAll(RegExp(r'^\+?91'), '').trim();
   }
 
   Future<void> _saveProfile() async {
@@ -127,17 +177,21 @@ class _FillProfilePageState extends State<FillProfilePage> {
         _usernameCtrl.text.trim().isEmpty ||
         _selectedDate == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("All fields are mandatory")));
+        const SnackBar(content: Text("All fields marked * are mandatory")),
+      );
       return;
     }
-    if (_fullPhoneNumber == null || !_isValidIndianMobile(_fullPhoneNumber)) {
+    if (!_isValidPhoneNumber(_fullPhoneNumber)) {
       setState(() => _phoneError = true);
       return;
     }
 
     setState(() => _isLoading = true);
     final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) return;
+    if (user == null) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
 
     try {
       String? avatarUrl = _existingAvatarUrl;
@@ -155,10 +209,11 @@ class _FillProfilePageState extends State<FillProfilePage> {
 
       await Supabase.instance.client.from('profiles').upsert({
         'id': user.id,
+        'email': user.email,
         'full_name': _fullNameCtrl.text.trim(),
         'username': _usernameCtrl.text.trim(),
         'birthday': _selectedDate!.toIso8601String(),
-        'phone': _fullPhoneNumber,
+        'phone': _fullPhoneNumber!.trim(),
         'gender': _gender,
         'user_type': _userType,
         'avatar_url': avatarUrl,
@@ -178,7 +233,13 @@ class _FillProfilePageState extends State<FillProfilePage> {
 
       if (mounted) {
         if (widget.isEditMode) {
-          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("Profile updated successfully"),
+              backgroundColor: Colors.green,
+            ),
+          );
+          Navigator.pop(context, true);
         } else {
           Navigator.pushAndRemoveUntil(
             context,
@@ -192,7 +253,7 @@ class _FillProfilePageState extends State<FillProfilePage> {
         setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to save profile: ${e.toString()}'),
+            content: Text('Failed to save profile: $e'),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -210,9 +271,9 @@ class _FillProfilePageState extends State<FillProfilePage> {
         height: double.infinity,
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [lightTeal, primaryTeal],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [lightTeal, primaryTeal, Color(0xFF0E5A53)],
           ),
         ),
         child: SafeArea(
@@ -221,44 +282,44 @@ class _FillProfilePageState extends State<FillProfilePage> {
                   child: CircularProgressIndicator(color: Colors.white))
               : Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 500),
+                    constraints: const BoxConstraints(maxWidth: 480),
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 30, vertical: 20),
+                          horizontal: 28, vertical: 20),
                       child: Column(
                         children: [
                           _buildCustomAppBar(),
-                          const SizedBox(height: 30),
+                          const SizedBox(height: 28),
                           _buildProfileImagePicker(width),
-                          const SizedBox(height: 40),
+                          const SizedBox(height: 36),
                           _buildGlassInput(_fullNameCtrl, "Full Name *",
                               Icons.person_outline),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 18),
                           _buildGlassInput(_usernameCtrl, "Username *",
                               Icons.alternate_email),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 18),
                           _buildGlassDateInput(),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 18),
                           _buildGlassInput(
                               _emailCtrl, "Email", Icons.mail_outline,
                               enabled: false),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 18),
                           _buildGlassPhoneInput(),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 18),
                           _buildGlassDropdown(
                               "Gender",
                               _gender,
-                              ['Male', 'Female', 'Other'],
+                              const ['Male', 'Female', 'Other'],
                               (val) => setState(() => _gender = val!)),
                           if (!widget.isEditMode) ...[
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 18),
                             _buildGlassDropdown(
                                 "Account Type",
                                 _userType,
-                                ['Customer', 'Barber'],
+                                const ['Customer', 'Barber'],
                                 (val) => setState(() => _userType = val!)),
                           ],
-                          const SizedBox(height: 40),
+                          const SizedBox(height: 36),
                           _buildSaveButton(),
                           const SizedBox(height: 20),
                         ],
@@ -290,29 +351,49 @@ class _FillProfilePageState extends State<FillProfilePage> {
   }
 
   Widget _buildProfileImagePicker(double width) {
+    final ImageProvider? avatarImage = _profileImage != null
+        ? FileImage(_profileImage!)
+        : (_existingAvatarUrl != null && _existingAvatarUrl!.isNotEmpty
+            ? CachedNetworkImageProvider(_existingAvatarUrl!)
+            : null);
+
     return Stack(
       children: [
-        CircleAvatar(
-          radius: 60,
-          backgroundColor: Colors.white.withValues(alpha: 0.2),
-          backgroundImage: _profileImage != null
-              ? FileImage(_profileImage!)
-              : (_existingAvatarUrl != null
-                  ? NetworkImage(_existingAvatarUrl!)
-                  : null),
-          child: _profileImage == null && _existingAvatarUrl == null
-              ? const Icon(Icons.person, size: 60, color: Colors.white70)
-              : null,
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.45),
+              width: 2,
+            ),
+          ),
+          child: CircleAvatar(
+            radius: 58,
+            backgroundColor: Colors.white.withValues(alpha: 0.2),
+            backgroundImage: avatarImage,
+            child: avatarImage == null
+                ? const Icon(Icons.person, size: 58, color: Colors.white70)
+                : null,
+          ),
         ),
         Positioned(
-          bottom: 0,
-          right: 0,
+          bottom: 2,
+          right: 2,
           child: GestureDetector(
             onTap: _pickImage,
             child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: const BoxDecoration(
-                  color: Colors.white, shape: BoxShape.circle),
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.15),
+                    blurRadius: 8,
+                  ),
+                ],
+              ),
               child: const Icon(Icons.camera_alt, color: primaryTeal, size: 20),
             ),
           ),
@@ -327,7 +408,8 @@ class _FillProfilePageState extends State<FillProfilePage> {
     return TextField(
       controller: ctrl,
       enabled: enabled,
-      style: GoogleFonts.poppins(color: Colors.white, fontSize: 15),
+      style: GoogleFonts.poppins(
+          color: enabled ? Colors.white : Colors.white70, fontSize: 15),
       decoration: _glassInputDecoration(hint, icon),
     );
   }
@@ -350,19 +432,22 @@ class _FillProfilePageState extends State<FillProfilePage> {
   }
 
   Widget _buildGlassPhoneInput() {
+    final initialDigits = _extractLocalPhoneDigits(_existingPhone);
     return IntlPhoneField(
-      initialValue: _existingPhone?.replaceAll('+91', '').trim(),
+      key: ValueKey('phone_$initialDigits'),
+      initialValue: initialDigits,
       style: GoogleFonts.poppins(color: Colors.white, fontSize: 15),
       dropdownTextStyle: const TextStyle(color: Colors.white),
+      dropdownIcon: const Icon(Icons.arrow_drop_down, color: Colors.white70),
       cursorColor: Colors.white,
       decoration: _glassInputDecoration("Phone Number *", Icons.phone).copyWith(
-        errorText: _phoneError ? "Enter valid 10-digit Indian number" : null,
-        errorStyle: const TextStyle(color: Colors.white70),
+        errorText: _phoneError ? _phoneErrorMsg : null,
+        errorStyle: const TextStyle(color: Colors.amberAccent, fontSize: 12),
       ),
       initialCountryCode: 'IN',
       onChanged: (phone) {
         _fullPhoneNumber = phone.completeNumber;
-        setState(() => _phoneError = false);
+        if (_phoneError) setState(() => _phoneError = false);
       },
     );
   }
@@ -387,13 +472,16 @@ class _FillProfilePageState extends State<FillProfilePage> {
       hintStyle: GoogleFonts.poppins(color: Colors.white54, fontSize: 14),
       prefixIcon: Icon(icon, color: Colors.white70, size: 20),
       filled: true,
-      fillColor: Colors.white.withValues(alpha: 0.1),
+      fillColor: Colors.white.withValues(alpha: 0.12),
       enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.2))),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.24))),
+      disabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15))),
       focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: Colors.white)),
+          borderSide: const BorderSide(color: Colors.white, width: 1.5)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
     );
   }
@@ -401,7 +489,7 @@ class _FillProfilePageState extends State<FillProfilePage> {
   Widget _buildSaveButton() {
     return SizedBox(
       width: double.infinity,
-      height: 60,
+      height: 58,
       child: ElevatedButton(
         onPressed: _isLoading ? null : _saveProfile,
         style: ElevatedButton.styleFrom(
@@ -409,7 +497,7 @@ class _FillProfilePageState extends State<FillProfilePage> {
           foregroundColor: primaryTeal,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-          elevation: 0,
+          elevation: 2,
         ),
         child: Text(
           widget.isEditMode ? "Update Profile" : "Continue",

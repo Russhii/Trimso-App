@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -92,15 +93,19 @@ class _BarberDashboardPageState extends State<BarberDashboardPage> {
 
       _allShops = shops;
 
-      final servicesResponse = await Supabase.instance.client
-          .from('services')
-          .select()
-          .eq('salon_id', shopResponse['id']);
+      final results = await Future.wait([
+        Supabase.instance.client
+            .from('services')
+            .select()
+            .eq('salon_id', shopResponse['id']),
+        Supabase.instance.client
+            .from('staff')
+            .select()
+            .eq('salon_id', shopResponse['id']),
+      ]);
 
-      final staffResponse = await Supabase.instance.client
-          .from('staff')
-          .select()
-          .eq('salon_id', shopResponse['id']);
+      final servicesResponse = results[0];
+      final staffResponse = results[1];
 
       if (mounted) {
         setState(() {
@@ -149,11 +154,7 @@ class _BarberDashboardPageState extends State<BarberDashboardPage> {
     try {
       final response = await Supabase.instance.client
           .from('bookings')
-<<<<<<< HEAD
           .select('price, amount_payable_to_salon, addons, status, booking_date')
-=======
-          .select('price, addons, status, booking_date')
->>>>>>> ae3954f (Save local Trimso changes)
           .eq('salon_id', shopId);
 
       final list = List<Map<String, dynamic>>.from(response);
@@ -170,11 +171,7 @@ class _BarberDashboardPageState extends State<BarberDashboardPage> {
           todayCount++;
         }
         if (b['status'] == 'completed') {
-<<<<<<< HEAD
           total += ((b['amount_payable_to_salon'] ?? b['price']) as num?)?.toDouble() ?? 0.0;
-=======
-          total += (b['price'] as num?)?.toDouble() ?? 0.0;
->>>>>>> ae3954f (Save local Trimso changes)
           final addons = b['addons'] as List<dynamic>? ?? [];
           for (var addon in addons) {
             if (addon['status'] == 'accepted') {
@@ -652,7 +649,17 @@ class _BarberDashboardPageState extends State<BarberDashboardPage> {
               height: 160,
               width: double.infinity,
               child: imageUrl.isNotEmpty
-                  ? Image.network(imageUrl, fit: BoxFit.cover)
+                  ? CachedNetworkImage(
+                      imageUrl: imageUrl,
+                      memCacheWidth: 800,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => Container(color: borderLight),
+                      errorWidget: (_, __, ___) => Container(
+                        color: borderLight,
+                        child: Icon(Icons.storefront_rounded,
+                            size: 60, color: textGray.withValues(alpha: 0.6)),
+                      ),
+                    )
                   : Container(
                       color: borderLight,
                       child: Icon(Icons.storefront_rounded,
@@ -1781,14 +1788,10 @@ class _BarberDashboardPageState extends State<BarberDashboardPage> {
     final dateStr = dt != null ? DateFormat('EEE, MMM d').format(dt) : '—';
     final timeStr = dt != null ? DateFormat('h:mm a').format(dt) : '—';
     final service = booking['service_name'] ?? 'Service';
-<<<<<<< HEAD
     final salonPayable = (booking['amount_payable_to_salon'] ?? booking['price']) as num?;
     final serviceAmount = booking['service_amount'] as num?;
     final couponDiscount = (booking['coupon_discount'] as num?)?.toDouble() ?? 0.0;
     final platformCharge = (booking['platform_booking_charge'] as num?)?.toDouble();
-=======
-    final price = booking['price'];
->>>>>>> ae3954f (Save local Trimso changes)
     final status = (booking['status'] ?? 'pending').toString().toLowerCase();
 
     Color statusColor;
@@ -1900,22 +1903,15 @@ class _BarberDashboardPageState extends State<BarberDashboardPage> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-<<<<<<< HEAD
               if (salonPayable != null)
                 Text(
                   '₹${salonPayable.toStringAsFixed(0)}',
-=======
-              if (price != null)
-                Text(
-                  '₹${(price as num).toStringAsFixed(0)}',
->>>>>>> ae3954f (Save local Trimso changes)
                   style: GoogleFonts.poppins(
                     fontWeight: FontWeight.w700,
                     fontSize: 15,
                     color: textDark,
                   ),
                 ),
-<<<<<<< HEAD
               if (serviceAmount != null || couponDiscount > 0 || platformCharge != null)
                 Text(
                   [
@@ -1925,8 +1921,6 @@ class _BarberDashboardPageState extends State<BarberDashboardPage> {
                   ].join(' • '),
                   style: GoogleFonts.poppins(fontSize: 10, color: textGray),
                 ),
-=======
->>>>>>> ae3954f (Save local Trimso changes)
               const SizedBox(height: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -2127,14 +2121,10 @@ class _BookingHistoryPageState extends State<BookingHistoryPage>
         dt != null ? DateFormat('EEEE, MMMM d, yyyy').format(dt) : '—';
     final timeStr = dt != null ? DateFormat('h:mm a').format(dt) : '—';
     final service = booking['service_name'] ?? 'Service';
-<<<<<<< HEAD
     final salonPayable = (booking['amount_payable_to_salon'] ?? booking['price']) as num?;
     final serviceAmount = booking['service_amount'] as num?;
     final couponDiscount = (booking['coupon_discount'] as num?)?.toDouble() ?? 0.0;
     final platformCharge = (booking['platform_booking_charge'] as num?)?.toDouble();
-=======
-    final price = booking['price'];
->>>>>>> ae3954f (Save local Trimso changes)
     final status = (booking['status'] ?? 'pending').toString().toLowerCase();
     final paymentStatus = (booking['payment_status'] ?? '—').toString();
 
@@ -2254,7 +2244,6 @@ class _BookingHistoryPageState extends State<BookingHistoryPage>
           const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-<<<<<<< HEAD
             child: Column(
               children: [
                 Row(
@@ -2327,32 +2316,6 @@ class _BookingHistoryPageState extends State<BookingHistoryPage>
                     ),
                   ),
                 ],
-=======
-            child: Row(
-              children: [
-                _infoChip(Icons.calendar_today_rounded, dateStr),
-                const SizedBox(width: 12),
-                _infoChip(Icons.access_time_rounded, timeStr),
-                const Spacer(),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (price != null)
-                      Text(
-                        '₹${(price as num).toStringAsFixed(0)}',
-                        style: GoogleFonts.poppins(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
-                          color: textDark,
-                        ),
-                      ),
-                    Text(
-                      paymentStatus,
-                      style: GoogleFonts.poppins(fontSize: 11, color: textGray),
-                    ),
-                  ],
-                ),
->>>>>>> ae3954f (Save local Trimso changes)
               ],
             ),
           ),

@@ -1,3 +1,4 @@
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -5,10 +6,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
 
 import 'admin_page.dart';
-<<<<<<< HEAD
 import 'admin_platform_charges_page.dart';
-=======
->>>>>>> ae3954f (Save local Trimso changes)
 import 'login_page.dart';
 import 'admin_moderation_page.dart';
 
@@ -26,10 +24,7 @@ class _AdminNavigationWrapperState extends State<AdminNavigationWrapper> {
   static const List<Widget> _pages = <Widget>[
     DashboardScreen(),
     AdminPage(),
-<<<<<<< HEAD
     AdminPlatformChargesPage(),
-=======
->>>>>>> ae3954f (Save local Trimso changes)
   ];
 
   void _onItemTapped(int index) {
@@ -43,25 +38,25 @@ class _AdminNavigationWrapperState extends State<AdminNavigationWrapper> {
 
     return Scaffold(
       body: _pages[_selectedIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        items: const <BottomNavigationBarItem>[
-          BottomNavigationBarItem(
-              icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.manage_accounts_rounded), label: 'Management'),
-<<<<<<< HEAD
-          BottomNavigationBarItem(
-              icon: Icon(Icons.currency_rupee_rounded), label: 'Charges'),
-=======
->>>>>>> ae3954f (Save local Trimso changes)
-        ],
-        currentIndex: _selectedIndex,
-        selectedItemColor: primaryTeal,
-        unselectedItemColor: Colors.grey.shade600,
-        selectedFontSize: (width * 0.035).clamp(12.0, 14.0),
-        unselectedFontSize: (width * 0.03).clamp(10.0, 12.0),
-        iconSize: (width * 0.06).clamp(24.0, 30.0),
-        onTap: _onItemTapped,
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: BottomNavigationBar(
+          items: const <BottomNavigationBarItem>[
+            BottomNavigationBarItem(
+                icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.manage_accounts_rounded), label: 'Management'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.currency_rupee_rounded), label: 'Charges'),
+          ],
+          currentIndex: _selectedIndex,
+          selectedItemColor: primaryTeal,
+          unselectedItemColor: Colors.grey.shade600,
+          selectedFontSize: (width * 0.035).clamp(12.0, 14.0),
+          unselectedFontSize: (width * 0.03).clamp(10.0, 12.0),
+          iconSize: (width * 0.06).clamp(24.0, 30.0),
+          onTap: _onItemTapped,
+        ),
       ),
     );
   }
@@ -91,6 +86,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final _announceMsgCtrl = TextEditingController();
   bool _isSendingAnnouncement = false;
 
+  @override
+  void dispose() {
+    _announceTitleCtrl.dispose();
+    _announceMsgCtrl.dispose();
+    super.dispose();
+  }
+
   DateTime? _getStartDate() {
     final now = DateTime.now();
     switch (_timeFilter) {
@@ -111,149 +113,99 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final startDate = _getStartDate();
     final startIso = startDate?.toUtc().toIso8601String();
 
+    // Primary fast path: server-side aggregated RPC (returns 1 tiny JSON object)
+    try {
+      final rpcRes = await _supabase.rpc(
+        'admin_get_dashboard_stats',
+        params: {'p_start_date': startIso},
+      );
+      if (rpcRes is Map) {
+        final data = Map<String, dynamic>.from(rpcRes);
+        final revenue = (data['totalRevenue'] as num?)?.toDouble() ?? 0.0;
+        final bookings = (data['totalBookings'] as num?)?.toInt() ?? 0;
+        final avg = (data['avgBooking'] as num?)?.toDouble() ??
+            (bookings > 0 ? revenue / bookings : 0.0);
+        return {
+          'totalRevenue': revenue,
+          'totalBookings': bookings,
+          'avgBooking': avg,
+          'shopRevenue': List<dynamic>.from(data['shopRevenue'] ?? const []),
+          'users': (data['users'] as num?)?.toInt() ?? 0,
+          'salons': (data['salons'] as num?)?.toInt() ?? 0,
+          'flagged': (data['flagged'] as num?)?.toInt() ?? 0,
+        };
+      }
+    } catch (rpcErr) {
+      debugPrint(
+          "[AdminDashboard] RPC admin_get_dashboard_stats fallback: $rpcErr");
+    }
+
+    // Parallel fallback if RPC has not yet been applied in SQL Editor
+    var revenueQuery = _supabase
+        .from('bookings')
+        .select('platform_booking_charge')
+        .neq('status', 'cancelled')
+        .neq('status', 'rejected');
+    if (startIso != null) {
+      revenueQuery = revenueQuery.gte('created_at', startIso);
+    }
+
+    var bookingQuery =
+        _supabase.from('bookings').select('id').neq('status', 'cancelled');
+    if (startIso != null) {
+      bookingQuery = bookingQuery.gte('created_at', startIso);
+    }
+
+    var shopRevenueQuery = _supabase
+        .from('bookings')
+        .select('salon_id, price, amount_payable_to_salon, barber_shops!inner(name)')
+        .eq('status', 'completed');
+    if (startIso != null) {
+      shopRevenueQuery = shopRevenueQuery.gte('created_at', startIso);
+    }
+
+    final results = await Future.wait<dynamic>([
+      revenueQuery.then((v) => v as dynamic).catchError((_) => <dynamic>[]),
+      bookingQuery.then((v) => v as dynamic).catchError((_) => <dynamic>[]),
+      shopRevenueQuery.then((v) => v as dynamic).catchError((_) => <dynamic>[]),
+      _supabase.from('profiles').count().catchError((_) => 0),
+      _supabase.from('barber_shops').count().catchError((_) => 0),
+      _supabase.from('flagged_content').count().catchError((_) => 0),
+    ]);
+
     double totalRevenue = 0.0;
-    int totalBookings = 0;
-    double avgBooking = 0.0;
-    List<dynamic> shopRevenueList = [];
-    int usersCount = 0;
-    int salonsCount = 0;
-    int flaggedCount = 0;
-
-<<<<<<< HEAD
-    // 1. Fetch Platform Revenue (ONLY platform_booking_charge is platform revenue)
-    try {
-      var revenueQuery = _supabase
-          .from('bookings')
-          .select('platform_booking_charge')
-          .neq('status', 'cancelled')
-          .neq('status', 'rejected');
-=======
-    // 1. Fetch Revenue
-    try {
-      var revenueQuery = _supabase
-          .from('bookings')
-          .select('price, addons')
-          .eq('status', 'completed');
->>>>>>> ae3954f (Save local Trimso changes)
-
-      if (startIso != null) {
-        revenueQuery = revenueQuery.gte('created_at', startIso);
-      }
-
-      final revenueRows = await revenueQuery;
-      for (final row in revenueRows) {
-<<<<<<< HEAD
-        totalRevenue +=
-            (row['platform_booking_charge'] as num?)?.toDouble() ?? 0.0;
-      }
-    } catch (e) {
-      debugPrint("❌ Error fetching platform revenue statistics: $e");
-=======
-        totalRevenue += (row['price'] as num?)?.toDouble() ?? 0.0;
-        final addons = row['addons'] as List<dynamic>? ?? [];
-        for (var addon in addons) {
-          if (addon['status'] == 'accepted') {
-            totalRevenue += (addon['price'] as num?)?.toDouble() ?? 0.0;
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint("❌ Error fetching total revenue statistics: $e");
->>>>>>> ae3954f (Save local Trimso changes)
+    for (final row in (results[0] as List)) {
+      totalRevenue +=
+          (row['platform_booking_charge'] as num?)?.toDouble() ?? 0.0;
     }
 
-    // 2. Fetch Bookings
-    try {
-      var bookingQuery =
-          _supabase.from('bookings').select('id').neq('status', 'cancelled');
+    final int totalBookings = (results[1] as List).length;
+    final double avgBooking =
+        totalBookings > 0 ? totalRevenue / totalBookings : 0.0;
 
-      if (startIso != null) {
-        bookingQuery = bookingQuery.gte('created_at', startIso);
-      }
-
-      final bookingRows = await bookingQuery;
-      totalBookings = bookingRows.length;
-      avgBooking = totalBookings > 0 ? totalRevenue / totalBookings : 0.0;
-    } catch (e) {
-      debugPrint("❌ Error fetching bookings count statistics: $e");
-    }
-
-<<<<<<< HEAD
-    // 3. Fetch Shop Revenue (Salon's own service earnings, excluding platform charge)
-    try {
-      var shopRevenueQuery = _supabase
-          .from('bookings')
-          .select('salon_id, price, amount_payable_to_salon, barber_shops!inner(name)')
-=======
-    // 3. Fetch Shop Revenue
-    try {
-      var shopRevenueQuery = _supabase
-          .from('bookings')
-          .select('salon_id, price, barber_shops!inner(name)')
->>>>>>> ae3954f (Save local Trimso changes)
-          .eq('status', 'completed');
-
-      if (startIso != null) {
-        shopRevenueQuery = shopRevenueQuery.gte('created_at', startIso);
-      }
-
-      final shopRevenueRows = await shopRevenueQuery;
-
-      final Map<String, Map<String, dynamic>> shopMap = {};
-      for (final row in shopRevenueRows) {
-        final salonId = row['salon_id']?.toString();
-        if (salonId == null) continue;
-
-        final name = ((row['barber_shops'] as Map?) ?? {})['name'] as String? ??
-            'Unknown Salon';
-<<<<<<< HEAD
-        final price =
-            ((row['amount_payable_to_salon'] ?? row['price']) as num?)
-                    ?.toDouble() ??
-                0.0;
-=======
-        final price = (row['price'] as num?)?.toDouble() ?? 0.0;
->>>>>>> ae3954f (Save local Trimso changes)
-
-        shopMap.putIfAbsent(salonId, () => {'name': name, 'total_revenue': 0.0});
-        shopMap[salonId]!['total_revenue'] =
-            (shopMap[salonId]!['total_revenue'] as double) + price;
-      }
-
-      shopRevenueList = shopMap.values.toList();
-    } catch (e) {
-      debugPrint("❌ Error fetching shop revenue statistics: $e");
-    }
-
-    // 4. Fetch Users Count
-    try {
-      usersCount = (await _supabase.from('profiles').select('id')).length;
-    } catch (e) {
-      debugPrint("❌ Error fetching profiles count statistics: $e");
-    }
-
-    // 5. Fetch Salons Count
-    try {
-      salonsCount = (await _supabase.from('barber_shops').select('id')).length;
-    } catch (e) {
-      debugPrint("❌ Error fetching barber shops count statistics: $e");
-    }
-
-    // 6. Fetch Flagged Content Count
-    try {
-      flaggedCount = (await _supabase.from('flagged_content').select('id')).length;
-    } catch (e) {
-      debugPrint("❌ Error fetching flagged content count: $e");
+    final Map<String, Map<String, dynamic>> shopMap = {};
+    for (final row in (results[2] as List)) {
+      final salonId = row['salon_id']?.toString();
+      if (salonId == null) continue;
+      final name = ((row['barber_shops'] as Map?) ?? {})['name'] as String? ??
+          'Unknown Salon';
+      final price =
+          ((row['amount_payable_to_salon'] ?? row['price']) as num?)
+                  ?.toDouble() ??
+              0.0;
+      shopMap.putIfAbsent(salonId, () => {'name': name, 'total_revenue': 0.0});
+      shopMap[salonId]!['total_revenue'] =
+          (shopMap[salonId]!['total_revenue'] as double) + price;
     }
 
     return {
       'totalRevenue': totalRevenue,
       'totalBookings': totalBookings,
       'avgBooking': avgBooking,
-      'shopRevenue': shopRevenueList,
-      'users': usersCount,
-      'salons': salonsCount,
-      'flagged': flaggedCount,
+      'shopRevenue': shopMap.values.toList(),
+      'users': (results[3] as num?)?.toInt() ?? 0,
+      'salons': (results[4] as num?)?.toInt() ?? 0,
+      'flagged': (results[5] as num?)?.toInt() ?? 0,
     };
   }
 
@@ -336,6 +288,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                 await _supabase.from('inbox_messages').insert(inserts);
 
+                // Also dispatch FCM push notifications in safe batches
+                for (int i = 0; i < userIds.length; i += 200) {
+                  final batch = userIds.sublist(
+                      i, (i + 200) > userIds.length ? userIds.length : i + 200);
+                  try {
+                    await _supabase.functions
+                        .invoke('send-push-notification', body: {
+                      'user_ids': batch,
+                      'title': title,
+                      'body': message,
+                      'type': 'announcement',
+                    });
+                  } catch (pushErr) {
+                    debugPrint("Announcement push batch warning: $pushErr");
+                  }
+                }
+
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -400,7 +369,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
           IconButton(
             icon: const Icon(Icons.logout),
             onPressed: () async {
+              final uid = _supabase.auth.currentUser?.id;
+              if (uid != null) {
+                try {
+                  await _supabase
+                      .from('profiles')
+                      .update({'fcm_token': null}).eq('id', uid);
+                } catch (_) {}
+              }
               await _supabase.auth.signOut();
+              try {
+                await FirebaseMessaging.instance.deleteToken();
+              } catch (_) {}
               if (mounted) {
                 Navigator.pushAndRemoveUntil(
                   context,
@@ -540,11 +520,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             children: [
                               Expanded(
                                 child: _StatCard(
-<<<<<<< HEAD
                                   "Platform Revenue",
-=======
-                                  "Total Revenue",
->>>>>>> ae3954f (Save local Trimso changes)
                                   "₹${revenue.toStringAsFixed(0)}",
                                   Icons.currency_rupee_rounded,
                                   Colors.green.shade700,
@@ -568,11 +544,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             children: [
                               Expanded(
                                 child: _StatCard(
-<<<<<<< HEAD
                                   "Avg. Platform Charge",
-=======
-                                  "Avg. Booking Value",
->>>>>>> ae3954f (Save local Trimso changes)
                                   "₹${avg.toStringAsFixed(0)}",
                                   Icons.trending_up,
                                   Colors.purple.shade700,
@@ -906,8 +878,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _StatCard(
-      String title, String value, IconData icon, Color color, double width,
-      {bool fullWidth = false}) {
+      String title, String value, IconData icon, Color color, double width) {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeOut,

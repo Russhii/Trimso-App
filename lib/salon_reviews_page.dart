@@ -484,7 +484,7 @@ class _SalonReviewsPageState extends State<SalonReviewsPage> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            "Based on ${_reviews.length} reviews",
+                            "Based on ${_reviews.length} ${_reviews.length == 1 ? 'review' : 'reviews'}",
                             style: GoogleFonts.poppins(
                               fontSize: 14,
                               color: textGray,
@@ -527,14 +527,18 @@ class _SalonReviewsPageState extends State<SalonReviewsPage> {
                           ),
                         )
                       : ListView.separated(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
                           itemCount: _reviews.length,
                           separatorBuilder: (context, index) =>
                               const SizedBox(height: 12),
                           itemBuilder: (context, index) {
                             final review = _reviews[index];
                             final profile = review['profiles'] ?? {};
-                            final name = profile['full_name'] ?? 'Anonymous';
+                            final name = (profile['full_name'] ?? 'Anonymous')
+                                .toString();
+                            final initial = name.trim().isNotEmpty
+                                ? name.trim()[0].toUpperCase()
+                                : 'U';
                             final date = DateTime.parse(review['created_at']);
                             final rating = review['rating'] as num;
                             
@@ -564,7 +568,7 @@ class _SalonReviewsPageState extends State<SalonReviewsPage> {
                                         backgroundColor:
                                             primaryTeal.withValues(alpha: 0.12),
                                         child: Text(
-                                          name[0].toUpperCase(),
+                                          initial,
                                           style: GoogleFonts.poppins(
                                             color: primaryTeal,
                                             fontWeight: FontWeight.w600,
@@ -713,6 +717,12 @@ class _AddReviewSheetState extends State<_AddReviewSheet> {
   void initState() {
     super.initState();
     _fetchExistingReview();
+  }
+
+  @override
+  void dispose() {
+    _commentCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _fetchExistingReview() async {

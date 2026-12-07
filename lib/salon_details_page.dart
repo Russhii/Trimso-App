@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -7,11 +8,9 @@ import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 import 'payment_service.dart';
-<<<<<<< HEAD
 import 'platform_charge_service.dart';
-=======
->>>>>>> ae3954f (Save local Trimso changes)
 import 'salon_reviews_page.dart';
+import 'terms_and_conditions_page.dart';
 
 class SalonDetailsPage extends StatefulWidget {
   final Map<String, dynamic> salon;
@@ -34,10 +33,14 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
 
   List<Map<String, dynamic>> _reviews = [];
   bool _isLoadingReviews = true;
+  late int _reviewCount;
+  late double _averageRating;
 
   @override
   void initState() {
     super.initState();
+    _reviewCount = (widget.salon['total_reviews'] as num?)?.toInt() ?? 0;
+    _averageRating = (widget.salon['rating'] as num?)?.toDouble() ?? 0.0;
     _fetchReviewsPreview();
   }
 
@@ -112,8 +115,31 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
       }).take(3).toList();
 
       if (mounted) {
+        final visibleReviews = data.where((review) {
+          final reviewUserId = review['user_id']?.toString();
+          final isOwnReview =
+              currentUser != null && reviewUserId == currentUser.id;
+          final isHidden = review['is_hidden'] == true ||
+              review['moderation_status'] == 'pending' ||
+              review['moderation_status'] == 'flagged';
+          return !(isHidden && !isOwnReview) &&
+              !blockedUserIds.contains(reviewUserId);
+        }).toList();
+
+        double avg = _averageRating;
+        if (visibleReviews.isNotEmpty) {
+          final total = visibleReviews.fold<double>(
+              0.0, (sum, r) => sum + ((r['rating'] as num?)?.toDouble() ?? 0.0));
+          avg = total / visibleReviews.length;
+        }
+
         setState(() {
           _reviews = filteredData;
+          if (visibleReviews.isNotEmpty ||
+              widget.salon['total_reviews'] == null) {
+            _reviewCount = visibleReviews.length;
+            _averageRating = avg;
+          }
           _isLoadingReviews = false;
         });
       }
@@ -183,8 +209,8 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
 
     final shareText = 'Check out $name!\n'
         '⭐ $rating • $address\n\n'
-        'Book your appointment now on the app:\n'
-        'https://play.google.com/store/apps/details?id=com.yourapp.id\n\n'
+        'Book your appointment now on Trimso:\n'
+        'https://play.google.com/store/apps/details?id=com.app.trimso\n\n'
         'See you at the salon! ✂️';
 
     await Share.share(
@@ -207,8 +233,8 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
     final List<dynamic> images = widget.salon['image_urls'] ?? [];
     final bool isOfferActive = _isOfferValid(widget.salon);
 
-    int reviewCount = 0;
-    double rating = 0.0;
+    int reviewCount = _reviewCount;
+    double rating = _averageRating;
 
     if (widget.salon['reviews'] != null &&
         widget.salon['reviews'] is List &&
@@ -216,14 +242,12 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
       final currentUser = Supabase.instance.client.auth.currentUser;
       final reviewsList = (widget.salon['reviews'] as List).where((r) {
         final reviewUserId = r['user_id']?.toString();
-        
-        // Hide review if is_hidden = true or moderation_status is pending/flagged
-        // EXCEPT if the review belongs to the current logged-in user
-        final isOwnReview = currentUser != null && reviewUserId == currentUser.id;
-        final isHidden = r['is_hidden'] == true || 
-            r['moderation_status'] == 'pending' || 
+        final isOwnReview =
+            currentUser != null && reviewUserId == currentUser.id;
+        final isHidden = r['is_hidden'] == true ||
+            r['moderation_status'] == 'pending' ||
             r['moderation_status'] == 'flagged';
-        
+
         if (isHidden && !isOwnReview) {
           return false;
         }
@@ -238,12 +262,19 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
           totalRating += (r['rating'] as num?)?.toDouble() ?? 0.0;
         }
         rating = totalRating / reviewCount;
-      } else {
-        rating = (widget.salon['rating'] as num?)?.toDouble() ?? 0.0;
       }
-    } else {
-      rating = (widget.salon['rating'] as num?)?.toDouble() ?? 0.0;
     }
+
+    final bool isOpen = widget.salon['is_open'] == true;
+    final String description = (widget.salon['description'] ?? '')
+        .toString()
+        .trim();
+    final String openingHours = (widget.salon['opening_hours'] ?? '')
+        .toString()
+        .trim();
+    final String facilities = (widget.salon['facilities'] ?? '')
+        .toString()
+        .trim();
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -284,10 +315,20 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
                           setState(() => _currentImageIndex = index),
                       itemCount: images.length,
                       itemBuilder: (context, index) {
-                        return Image.network(
-                          images[index].toString(),
+                        return CachedNetworkImage(
+                          imageUrl: images[index].toString(),
+                          memCacheWidth: 900,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
+                          placeholder: (_, __) => Container(
+                            color: const Color(0xFFF1F5F9),
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: primaryTeal.withValues(alpha: 0.5),
+                              ),
+                            ),
+                          ),
+                          errorWidget: (_, __, ___) => Container(
                               color: Colors.grey[200],
                               child: const Icon(Icons.broken_image, size: 50)),
                         );
@@ -331,11 +372,40 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(widget.salon['name'] ?? 'Unknown Salon',
-                      style: GoogleFonts.poppins(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w700,
-                          color: textDark)),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(widget.salon['name'] ?? 'Unknown Salon',
+                            style: GoogleFonts.poppins(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w700,
+                                color: textDark)),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        margin: const EdgeInsets.only(top: 4),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: isOpen
+                              ? Colors.green.withValues(alpha: 0.1)
+                              : Colors.red.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          isOpen ? "Open Now" : "Closed",
+                          style: GoogleFonts.poppins(
+                            color: isOpen
+                                ? Colors.green.shade700
+                                : Colors.red.shade700,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -509,8 +579,63 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
                           color: textDark)),
                   const SizedBox(height: 8),
                   Text(
-                      "Experience world-class grooming services at ${widget.salon['name']}. We offer haircuts, shaving, spa treatments and more.",
+                      description.isNotEmpty
+                          ? description
+                          : "Experience world-class grooming services at ${widget.salon['name']}. We offer haircuts, shaving, spa treatments and more.",
                       style: GoogleFonts.poppins(color: textGray, height: 1.5)),
+                  if (openingHours.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: primaryTeal.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.schedule_rounded,
+                              size: 16, color: primaryTeal),
+                          const SizedBox(width: 8),
+                          Text(
+                            "Hours: $openingHours",
+                            style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: textDark),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (facilities.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: facilities
+                          .split(',')
+                          .map((f) => f.trim())
+                          .where((f) => f.isNotEmpty)
+                          .map((f) => Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: bgLight,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                      color: const Color(0xFFE2E8F0)),
+                                ),
+                                child: Text(
+                                  f,
+                                  style: GoogleFonts.poppins(
+                                      fontSize: 12, color: textDark),
+                                ),
+                              ))
+                          .toList(),
+                    ),
+                  ],
                   const Divider(height: 40),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -550,29 +675,34 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
         ],
       ),
       bottomNavigationBar: Container(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
         decoration: const BoxDecoration(color: Colors.white, boxShadow: [
           BoxShadow(
               color: Colors.black12, blurRadius: 10, offset: Offset(0, -4))
         ]),
-        child: ElevatedButton(
-          onPressed: () => _showBookingSheet(context),
-          style: ElevatedButton.styleFrom(
-              backgroundColor: primaryTeal,
-              padding: const EdgeInsets.symmetric(vertical: 18),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16))),
-          child: Text("Book Appointment",
-              style: GoogleFonts.poppins(
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                  fontSize: 16)),
+        child: SafeArea(
+          top: false,
+          child: ElevatedButton(
+            onPressed: () => _showBookingSheet(context),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: primaryTeal,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16))),
+            child: Text("Book Appointment",
+                style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                    fontSize: 16)),
+          ),
         ),
       ),
     );
   }
 
   Widget _buildReviewItem(String name, int rating, String? comment) {
+    final String initial =
+        name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : 'U';
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(16),
@@ -588,7 +718,7 @@ class _SalonDetailsPageState extends State<SalonDetailsPage> {
               CircleAvatar(
                   radius: 16,
                   backgroundColor: primaryTeal.withValues(alpha: 0.1),
-                  child: Text(name[0].toUpperCase(),
+                  child: Text(initial,
                       style: TextStyle(
                           color: primaryTeal, fontWeight: FontWeight.bold))),
               const SizedBox(width: 12),
@@ -668,14 +798,13 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
 
   int _selectedPeriod = 0;
 
-  Map<String, int> _slotBookingCounts = {};
-
   int _startHour = 9;
   int _endHour = 20;
 
   bool _isLoadingServices = true;
   bool _isLoadingStaff = true;
   bool _isLoadingSlots = false;
+  int _slotRequestToken = 0;
 
   RealtimeChannel? _bookingsChannel;
   bool _isProcessingPayment = false;
@@ -690,12 +819,9 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
   bool _isApplyingCoupon = false;
   double _offerMinAmount = 0.0;
   double _offerPercentage = 0.0;
-<<<<<<< HEAD
   PlatformChargeInfo _platformChargeInfo = const PlatformChargeInfo(
     bookingCharge: PlatformChargeService.fallbackDefaultCharge,
   );
-=======
->>>>>>> ae3954f (Save local Trimso changes)
 
   static const List<String> _menKeywords = [
     'haircut',
@@ -706,10 +832,12 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
     'trim',
     'hairspa',
     'hair spa',
-    'lavda',
-    'lasun',
+    'grooming',
+    'styling',
     'wax',
-    'face'
+    'face',
+    'facial',
+    'massage'
   ];
   static const List<String> _womenKeywords = [
     'haircut',
@@ -717,16 +845,16 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
     'hairspa',
     'hair spa',
     'manicure',
-    'medicure',
     'pedicure',
-    'bhang',
-    'bhosda',
     'facial',
     'waxing',
     'threading',
     'color',
     'highlights',
-    'keratin'
+    'keratin',
+    'makeup',
+    'cleanup',
+    'bleach'
   ];
 
   bool get _isUnisex =>
@@ -759,13 +887,12 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
       onExternalWallet: _handleExternalWallet,
     );
 
-    _fetchServices();
-    _fetchStaff();
-    _fetchTakenSlots();
-<<<<<<< HEAD
-    _fetchPlatformCharge();
-=======
->>>>>>> ae3954f (Save local Trimso changes)
+    Future.wait([
+      _fetchServices(),
+      _fetchStaff(),
+      _fetchTakenSlots(),
+      _fetchPlatformCharge(),
+    ]);
 
     _bookingsChannel = Supabase.instance.client
         .channel('public:bookings_salon_${widget.salon['id']}')
@@ -938,6 +1065,9 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
         if (parts.length >= 2) {
           _startHour = _convertTimeStringToHour(parts[0]);
           _endHour = _convertTimeStringToHour(parts[1]);
+          if (_endHour <= _startHour) {
+            _endHour = 23;
+          }
         }
       } catch (e) {
         debugPrint("Failed to parse opening_hours: $e, using defaults.");
@@ -1114,6 +1244,7 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
   }
 
   Future<void> _fetchTakenSlots() async {
+    final requestToken = ++_slotRequestToken;
     setState(() {
       _isLoadingSlots = true;
       _selectedSlot = null;
@@ -1136,32 +1267,19 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
           .gte('booking_date', startOfDay.toUtc().toIso8601String())
           .lte('booking_date', endOfDay.toUtc().toIso8601String());
 
-      if (mounted) {
+      if (mounted && requestToken == _slotRequestToken) {
         final bookings = List<Map<String, dynamic>>.from(response);
 
-        final Map<String, int> counts = {};
-        for (final b in bookings) {
-          if (b['booking_date'] == null) continue;
-          final slotStart = DateTime.parse(b['booking_date']).toLocal();
-
-          final key = DateTime(
-            slotStart.year,
-            slotStart.month,
-            slotStart.day,
-            slotStart.hour,
-            slotStart.minute < 30 ? 0 : 30,
-          ).toIso8601String();
-          counts[key] = (counts[key] ?? 0) + 1;
-        }
         setState(() {
           _existingBookings = bookings;
-          _slotBookingCounts = counts;
           _isLoadingSlots = false;
         });
       }
     } catch (e) {
       debugPrint("Slot fetch error: $e");
-      if (mounted) setState(() => _isLoadingSlots = false);
+      if (mounted && requestToken == _slotRequestToken) {
+        setState(() => _isLoadingSlots = false);
+      }
     }
   }
 
@@ -1221,7 +1339,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
     return summary;
   }
 
-<<<<<<< HEAD
   Future<void> _fetchPlatformCharge() async {
     final info = await PlatformChargeService.instance
         .fetchPlatformChargeForSalon(widget.salon['id']);
@@ -1231,14 +1348,10 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
   }
 
   BookingPriceBreakdown _calculateBreakdown() {
-=======
-  double _calculateGrandTotal() {
->>>>>>> ae3954f (Save local Trimso changes)
     double totalPrice = 0;
     for (var service in _selectedServices) {
       totalPrice += (service['price'] as num).toDouble();
     }
-<<<<<<< HEAD
     return PlatformChargeService.calculateBookingBreakdown(
       serviceAmount: totalPrice,
       appliedDiscount: _appliedDiscount,
@@ -1246,14 +1359,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
       platformChargeCity: _platformChargeInfo.cityName,
       platformChargeConfigId: _platformChargeInfo.configId,
     );
-=======
-    final double effectiveDiscount =
-        _appliedDiscount > totalPrice ? totalPrice : _appliedDiscount;
-    final double platformFee = totalPrice > 0 ? 5.0 : 0.0;
-    double finalPrice = (totalPrice - effectiveDiscount) + platformFee;
-    if (finalPrice < 0) finalPrice = 0;
-    return finalPrice;
->>>>>>> ae3954f (Save local Trimso changes)
   }
 
   void _handlePaymentSuccess(PaymentSuccessResponse response) {
@@ -1278,11 +1383,7 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
     final idempotencyKey = _checkoutIdempotencyKey ??= const Uuid().v4();
     final String finalServiceName =
         _buildBookingServiceSummary(assignedStaff: _selectedStaff);
-<<<<<<< HEAD
     final breakdown = _calculateBreakdown();
-=======
-    final double finalPrice = _calculateGrandTotal();
->>>>>>> ae3954f (Save local Trimso changes)
 
     try {
       final result = await _paymentService.verifyPaymentAndBook(
@@ -1293,7 +1394,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
         userId: user.id,
         salonId: widget.salon['id'],
         serviceName: finalServiceName,
-<<<<<<< HEAD
         price: breakdown.amountPayableToSalon,
         serviceAmount: breakdown.serviceAmount,
         couponDiscount: breakdown.couponDiscount,
@@ -1302,9 +1402,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
         totalBookingAmount: breakdown.totalBookingAmount,
         platformChargeCity: breakdown.platformChargeCity,
         platformChargeConfigId: breakdown.platformChargeConfigId,
-=======
-        price: finalPrice,
->>>>>>> ae3954f (Save local Trimso changes)
         bookingDate: _selectedSlot!,
         endTime: _estimatedEndTime!,
         staffId: _selectedStaff?['id'],
@@ -1391,11 +1488,7 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
     );
   }
 
-<<<<<<< HEAD
   void _processCheckout(BookingPriceBreakdown breakdown) {
-=======
-  void _processCheckout(double finalAmount) {
->>>>>>> ae3954f (Save local Trimso changes)
     if (_selectedServices.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text("Please select a service")));
@@ -1409,34 +1502,18 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
 
     _checkoutIdempotencyKey = const Uuid().v4();
 
-    if (_selectedPaymentMethod == 'razorpay') {
-<<<<<<< HEAD
-      if (breakdown.platformBookingCharge <= 0) {
-=======
-      if (finalAmount <= 0) {
->>>>>>> ae3954f (Save local Trimso changes)
-        setState(() => _isProcessingPayment = true);
-        _finalizeBookingInSupabase(
-          paymentStatus: 'paid',
-          paymentId: 'FREE_BOOKING',
-        );
-      } else {
-<<<<<<< HEAD
-        _initiateRazorpay(breakdown);
-=======
-        _initiateRazorpay(finalAmount);
->>>>>>> ae3954f (Save local Trimso changes)
-      }
+    if (breakdown.platformBookingCharge <= 0) {
+      setState(() => _isProcessingPayment = true);
+      _finalizeBookingInSupabase(
+        paymentStatus: 'paid',
+        paymentId: 'FREE_BOOKING',
+      );
     } else {
-      _bookWithoutPayment();
+      _initiateRazorpay(breakdown);
     }
   }
 
-<<<<<<< HEAD
   Future<void> _initiateRazorpay(BookingPriceBreakdown breakdown) async {
-=======
-  Future<void> _initiateRazorpay(double finalAmount) async {
->>>>>>> ae3954f (Save local Trimso changes)
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) {
       ScaffoldMessenger.of(context)
@@ -1447,11 +1524,7 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-<<<<<<< HEAD
               "Online payment is temporarily unavailable. Please try again later."),
-=======
-              "Online payment is temporarily unavailable. Please select Pay at Salon."),
->>>>>>> ae3954f (Save local Trimso changes)
           backgroundColor: Colors.red,
         ),
       );
@@ -1483,11 +1556,7 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
 
     try {
       final order = await _paymentService.createOrder(
-<<<<<<< HEAD
         platformChargeRupees: breakdown.platformBookingCharge,
-=======
-        amountRupees: finalAmount,
->>>>>>> ae3954f (Save local Trimso changes)
         salonId: widget.salon['id'],
         serviceIds: serviceIds,
         couponCode: _appliedCouponCode,
@@ -1496,7 +1565,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
 
       if (!mounted) return;
 
-<<<<<<< HEAD
       if (order.freeBooking) {
         await _finalizeBookingInSupabase(
           paymentStatus: 'paid',
@@ -1510,12 +1578,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
         merchantName: (widget.salon['name'] ?? 'Salon Booking').toString(),
         description:
             'Platform booking charge (${_selectedServices.length} service(s))',
-=======
-      _paymentService.openCheckout(
-        order: order,
-        merchantName: (widget.salon['name'] ?? 'Salon Booking').toString(),
-        description: 'Booking for ${_selectedServices.length} service(s)',
->>>>>>> ae3954f (Save local Trimso changes)
         userPhone: user.phone,
         userEmail: user.email,
         notes: notes,
@@ -1547,18 +1609,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
     }
   }
 
-  void _bookWithoutPayment() {
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Please login to book')));
-      return;
-    }
-    setState(() => _isProcessingPayment = true);
-
-    _finalizeBookingInSupabase(paymentStatus: 'pending');
-  }
-
   Future<void> _finalizeBookingInSupabase(
       {String paymentStatus = 'pending', String? paymentId}) async {
     final user = Supabase.instance.client.auth.currentUser;
@@ -1566,15 +1616,8 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
 
     final idempotencyKey = _checkoutIdempotencyKey ??= const Uuid().v4();
 
-<<<<<<< HEAD
     final List<String> serviceNames = [];
     for (var service in _selectedServices) {
-=======
-    double totalPrice = 0;
-    final List<String> serviceNames = [];
-    for (var service in _selectedServices) {
-      totalPrice += (service['price'] as num).toDouble();
->>>>>>> ae3954f (Save local Trimso changes)
       serviceNames.add(service['name'] as String);
     }
     String finalServiceName = serviceNames.join(', ');
@@ -1591,15 +1634,7 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
       finalServiceName += ' (with ${assignedStaff["name"]})';
     }
 
-<<<<<<< HEAD
     final breakdown = _calculateBreakdown();
-=======
-    final double effectiveDiscount =
-        _appliedDiscount > totalPrice ? totalPrice : _appliedDiscount;
-    final double platformFee = totalPrice > 0 ? 5.0 : 0.0;
-    double finalPrice = (totalPrice - effectiveDiscount) + platformFee;
-    if (finalPrice < 0) finalPrice = 0;
->>>>>>> ae3954f (Save local Trimso changes)
 
     try {
       final result = await Supabase.instance.client.rpc(
@@ -1609,7 +1644,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
           'p_user_id': user.id,
           'p_salon_id': widget.salon['id'],
           'p_service_name': finalServiceName,
-<<<<<<< HEAD
           'p_price': breakdown.amountPayableToSalon,
           'p_service_amount': breakdown.serviceAmount,
           'p_coupon_discount': breakdown.couponDiscount,
@@ -1618,9 +1652,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
           'p_total_booking_amount': breakdown.totalBookingAmount,
           'p_platform_charge_city': breakdown.platformChargeCity,
           'p_platform_charge_config_id': breakdown.platformChargeConfigId,
-=======
-          'p_price': finalPrice,
->>>>>>> ae3954f (Save local Trimso changes)
           'p_booking_date': _selectedSlot!.toUtc().toIso8601String(),
           'p_end_time': _estimatedEndTime!.toUtc().toIso8601String(),
           'p_payment_id': paymentId,
@@ -1735,22 +1766,9 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-<<<<<<< HEAD
     final breakdown = _calculateBreakdown();
     final double subtotal = breakdown.serviceAmount;
     final double effectiveDiscount = breakdown.couponDiscount;
-=======
-    double subtotal = 0;
-    for (var s in _selectedServices) {
-      subtotal += (s['price'] as num).toDouble();
-    }
-
-    double platformFee = subtotal > 0 ? 5.0 : 0.0;
-    double effectiveDiscount =
-        _appliedDiscount > subtotal ? subtotal : _appliedDiscount;
-    double grandTotal = (subtotal - effectiveDiscount) + platformFee;
-    if (grandTotal < 0) grandTotal = 0;
->>>>>>> ae3954f (Save local Trimso changes)
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.92,
@@ -2049,7 +2067,8 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                                           primaryTeal.withValues(alpha: 0.12),
                                       backgroundImage: member['photo_url'] !=
                                               null
-                                          ? NetworkImage(member['photo_url'])
+                                          ? CachedNetworkImageProvider(
+                                              member['photo_url'])
                                           : null,
                                       child: member['photo_url'] == null
                                           ? Text(
@@ -2332,17 +2351,12 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-<<<<<<< HEAD
                           Text("Booking Summary",
-=======
-                          Text("Bill Details",
->>>>>>> ae3954f (Save local Trimso changes)
                               style: GoogleFonts.poppins(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
                                   color: textDark)),
                           const SizedBox(height: 12),
-<<<<<<< HEAD
                           ..._selectedServices.map((s) => Padding(
                                 padding: const EdgeInsets.only(bottom: 6),
                                 child: Row(
@@ -2371,12 +2385,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text("Service Amount",
-=======
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text("Service Total",
->>>>>>> ae3954f (Save local Trimso changes)
                                   style: GoogleFonts.poppins(
                                       color: textGray, fontSize: 14)),
                               Text("₹${subtotal.toStringAsFixed(2)}",
@@ -2405,11 +2413,7 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                                     children: [
                                       Expanded(
                                         child: Text(
-<<<<<<< HEAD
                                             "${widget.salon['offer_name'] ?? 'Coupon Discount'} (${_offerPercentage.toStringAsFixed(0)}%)",
-=======
-                                            "${widget.salon['offer_name'] ?? 'Discount'} (${_offerPercentage.toStringAsFixed(0)}%)",
->>>>>>> ae3954f (Save local Trimso changes)
                                             style: GoogleFonts.poppins(
                                                 color: Colors.green.shade700,
                                                 fontWeight: FontWeight.bold,
@@ -2441,7 +2445,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-<<<<<<< HEAD
                               Text("Amount Payable to Salon",
                                   style: GoogleFonts.poppins(
                                       color: textDark,
@@ -2471,43 +2474,59 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                               ),
                               Text(
                                   "₹${breakdown.platformBookingCharge.toStringAsFixed(2)}",
-=======
-                              Text("Platform Fee",
-                                  style: GoogleFonts.poppins(
-                                      color: textGray, fontSize: 14)),
-                              Text("+₹${platformFee.toStringAsFixed(2)}",
->>>>>>> ae3954f (Save local Trimso changes)
                                   style: GoogleFonts.poppins(
                                       color: textDark,
                                       fontWeight: FontWeight.w500))
                             ],
                           ),
-                          const Divider(height: 24, thickness: 1),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-<<<<<<< HEAD
-                              Text("Total Booking Payment",
-=======
-                              Text("To Pay",
->>>>>>> ae3954f (Save local Trimso changes)
+                              Text("Pay Now (Platform Fee)",
+                                  style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                      color: primaryTeal)),
+                              Text(
+                                  "₹${breakdown.platformBookingCharge.toStringAsFixed(2)}",
+                                  style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 17,
+                                      color: primaryTeal)),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text("Pay at Salon (After Service)",
+                                  style: GoogleFonts.poppins(
+                                      color: textGray, fontSize: 13)),
+                              Text(
+                                  "₹${breakdown.amountPayableToSalon.toStringAsFixed(2)}",
+                                  style: GoogleFonts.poppins(
+                                      color: textDark,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 13)),
+                            ],
+                          ),
+                          const Divider(height: 20, thickness: 1),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text("Combined Booking Value",
+                                  style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                      color: textDark)),
+                              Text(
+                                  "₹${breakdown.totalBookingAmount.toStringAsFixed(2)}",
                                   style: GoogleFonts.poppins(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 16,
                                       color: textDark)),
-<<<<<<< HEAD
-                              Text(
-                                  "₹${breakdown.totalBookingAmount.toStringAsFixed(2)}",
-=======
-                              Text("₹${grandTotal.toStringAsFixed(2)}",
->>>>>>> ae3954f (Save local Trimso changes)
-                                  style: GoogleFonts.poppins(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 18,
-                                      color: primaryTeal)),
                             ],
                           ),
-<<<<<<< HEAD
                           const SizedBox(height: 10),
                           Container(
                             width: double.infinity,
@@ -2517,7 +2536,7 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
-                              "₹${breakdown.amountPayableToSalon.toStringAsFixed(0)} is for the salon and ₹${breakdown.platformBookingCharge.toStringAsFixed(0)} is the platform booking charge.",
+                              "You pay ₹${breakdown.platformBookingCharge.toStringAsFixed(0)} now to lock your slot, and ₹${breakdown.amountPayableToSalon.toStringAsFixed(0)} directly at the salon.",
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -2525,8 +2544,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                               ),
                             ),
                           ),
-=======
->>>>>>> ae3954f (Save local Trimso changes)
                         ],
                       ),
                     ),
@@ -2542,16 +2559,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                     icon: Icons.credit_card_rounded,
                     isPreferred: true,
                   ),
-<<<<<<< HEAD
-=======
-                  const SizedBox(height: 8),
-                  _buildPaymentTile(
-                    id: 'cash',
-                    title: 'Pay at Salon (Cash)',
-                    icon: Icons.payments_rounded,
-                    isPreferred: false,
-                  ),
->>>>>>> ae3954f (Save local Trimso changes)
                   const SizedBox(height: 16),
                   _buildSectionCard(
                     child: Column(
@@ -2562,19 +2569,76 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                             Icon(Icons.gavel_rounded,
                                 color: primaryTeal, size: 20),
                             const SizedBox(width: 8),
-                            Text("Terms & Conditions",
-                                style: GoogleFonts.poppins(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    color: textDark)),
+                            Expanded(
+                              child: Text("Before You Pay – Please Read",
+                                  style: GoogleFonts.poppins(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                      color: textDark)),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          "• Rescheduling is allowed only 1 time per booking.\n"
-                          "• You can reschedule your appointment only when more than 5 hours remain before your appointment.",
+                          "You are paying a Trimso platform fee of ₹${breakdown.platformBookingCharge.toStringAsFixed(2)} for booking facilitation. Applicable GST, if any, is shown separately before payment.",
                           style: GoogleFonts.poppins(
-                              fontSize: 12, color: textGray, height: 1.5),
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w500,
+                              color: textDark,
+                              height: 1.5),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          "• This fee is charged by Trimso and is separate from the salon's service charges.\n"
+                          "• Payment for salon services must be made directly to the salon.\n"
+                          "• Your appointment is subject to salon availability and confirmation.\n"
+                          "• The Trimso platform fee is generally non-refundable after successful booking confirmation, except for an unconfirmed booking, duplicate payment, salon cancellation, or where required by law.\n"
+                          "• The salon is independently responsible for service quality, pricing, hygiene and applicable taxes on its services.\n"
+                          "• Trimso facilitates appointment booking and does not directly provide salon services.\n"
+                          "• Rescheduling is allowed 1 time per booking when more than 5 hours remain before your appointment.",
+                          style: GoogleFonts.poppins(
+                              fontSize: 11.8, color: textGray, height: 1.5),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          "By proceeding, you confirm that you have checked your appointment details and agree to the Booking Terms & Conditions and Privacy Policy.",
+                          style: GoogleFonts.poppins(
+                              fontSize: 11.8,
+                              fontWeight: FontWeight.w600,
+                              color: textDark,
+                              height: 1.45),
+                        ),
+                        const SizedBox(height: 8),
+                        InkWell(
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const TermsAndConditionsPage(),
+                              ),
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  "Read Full Terms & Conditions",
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: primaryTeal,
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(Icons.open_in_new_rounded,
+                                    size: 14, color: primaryTeal),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -2584,11 +2648,7 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
               ),
             ),
           ),
-<<<<<<< HEAD
           _buildBottomPayBar(breakdown),
-=======
-          _buildBottomPayBar(grandTotal),
->>>>>>> ae3954f (Save local Trimso changes)
         ],
       ),
     );
@@ -2914,22 +2974,9 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
     );
   }
 
-<<<<<<< HEAD
   Widget _buildBottomPayBar(BookingPriceBreakdown breakdown) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-=======
-  Widget _buildBottomPayBar(double total) {
-    String payMethodText = "PAY USING\n";
-    if (_selectedPaymentMethod == 'razorpay') {
-      payMethodText += "Pay Online";
-    } else {
-      payMethodText += "Cash at Salon";
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
->>>>>>> ae3954f (Save local Trimso changes)
       decoration: BoxDecoration(
         color: Colors.white,
         boxShadow: [
@@ -2941,7 +2988,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
       ),
       child: SafeArea(
         child: Row(
-<<<<<<< HEAD
           children: [
             Expanded(
               child: Column(
@@ -3002,58 +3048,6 @@ class _BookingBottomSheetState extends State<_BookingBottomSheet> {
                       ),
                     ),
             ),
-=======
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.payment, size: 14, color: textGray),
-                    const SizedBox(width: 4),
-                    Text("PAY USING",
-                        style: GoogleFonts.poppins(
-                            fontSize: 10,
-                            color: textGray,
-                            fontWeight: FontWeight.bold)),
-                    Icon(Icons.arrow_drop_up, size: 16, color: textGray),
-                  ],
-                ),
-                Text(payMethodText.split('\n')[1],
-                    style: GoogleFonts.poppins(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        color: textDark)),
-              ],
-            ),
-            SizedBox(
-              width: 160,
-              child: ElevatedButton(
-                onPressed:
-                    _isProcessingPayment ? null : () => _processCheckout(total),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primaryTeal,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
-                  elevation: 0,
-                ),
-                child: _isProcessingPayment
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2))
-                    : Text("Pay ₹${total.toStringAsFixed(0)}",
-                        style: GoogleFonts.poppins(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16)),
-              ),
-            )
->>>>>>> ae3954f (Save local Trimso changes)
           ],
         ),
       ),

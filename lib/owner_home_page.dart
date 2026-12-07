@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -122,42 +124,45 @@ class _OwnerHomePageState extends State<OwnerHomePage> {
             ),
           ],
         ),
-        child: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: _onItemTapped,
-          backgroundColor: cardBg,
-          selectedItemColor: accentOrange,
-          unselectedItemColor: textGray,
-          showUnselectedLabels: true,
-          type: BottomNavigationBarType.fixed,
-          elevation: 0,
-          selectedLabelStyle: GoogleFonts.poppins(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
+        child: SafeArea(
+          top: false,
+          child: BottomNavigationBar(
+            currentIndex: _selectedIndex,
+            onTap: _onItemTapped,
+            backgroundColor: cardBg,
+            selectedItemColor: accentOrange,
+            unselectedItemColor: textGray,
+            showUnselectedLabels: true,
+            type: BottomNavigationBarType.fixed,
+            elevation: 0,
+            selectedLabelStyle: GoogleFonts.poppins(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+            unselectedLabelStyle: GoogleFonts.poppins(fontSize: 11),
+            items: const [
+              BottomNavigationBarItem(
+                icon: Icon(Icons.dashboard_outlined),
+                activeIcon: Icon(Icons.dashboard),
+                label: 'Requests',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.calendar_month_outlined),
+                activeIcon: Icon(Icons.calendar_month),
+                label: 'Schedule',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.storefront_outlined),
+                activeIcon: Icon(Icons.storefront),
+                label: 'My Shop',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.person_outline),
+                activeIcon: Icon(Icons.person),
+                label: 'Profile',
+              ),
+            ],
           ),
-          unselectedLabelStyle: GoogleFonts.poppins(fontSize: 11),
-          items: const [
-            BottomNavigationBarItem(
-              icon: Icon(Icons.dashboard_outlined),
-              activeIcon: Icon(Icons.dashboard),
-              label: 'Requests',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.calendar_month_outlined),
-              activeIcon: Icon(Icons.calendar_month),
-              label: 'Schedule',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.storefront_outlined),
-              activeIcon: Icon(Icons.storefront),
-              label: 'My Shop',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.person_outline),
-              activeIcon: Icon(Icons.person),
-              label: 'Profile',
-            ),
-          ],
         ),
       ),
     );
@@ -267,6 +272,7 @@ class _DashboardTabState extends State<_DashboardTab>
 
   final AudioPlayer _audioPlayer = AudioPlayer();
   RealtimeChannel? _bookingChannel;
+  Timer? _realtimeDebounce;
   bool _isRinging = false;
 
   bool _isAlertShowing = false;
@@ -308,6 +314,7 @@ class _DashboardTabState extends State<_DashboardTab>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _realtimeDebounce?.cancel();
     NotificationService.onUrgentBookingReceived = null;
     NotificationService.onBookingHandledFromNotification = null;
     _removeBookingChannel();
@@ -355,7 +362,8 @@ class _DashboardTabState extends State<_DashboardTab>
             if (!mounted) return;
             final dynamic newRecord = payload.newRecord;
             final dynamic newId = newRecord is Map ? newRecord['id'] : null;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
+            _realtimeDebounce?.cancel();
+            _realtimeDebounce = Timer(const Duration(milliseconds: 250), () {
               if (!mounted) return;
               _loadBookingsForShop(shopId, targetBookingId: newId);
             });
@@ -782,22 +790,13 @@ class _DashboardTabState extends State<_DashboardTab>
   void _startRinging() async {
     if (_isRinging || !mounted) return;
     setState(() => _isRinging = true);
-    debugPrint("🔔 Starting ringing...");
+    debugPrint("🔔 Starting local booking alert ringing...");
     try {
       await _audioPlayer.setReleaseMode(ReleaseMode.loop);
-      await _audioPlayer.play(UrlSource(
-        'https://cdn.pixabay.com/download/audio/2021/08/09/audio_3eces7e4fc.mp3?filename=notification-sound-7062.mp3',
-      ));
-      debugPrint("🔔 Audio started successfully");
+      await _audioPlayer.play(AssetSource('audio/booking_alert.wav'));
+      debugPrint("🔔 Local booking alert audio started successfully");
     } catch (e) {
-      debugPrint("❌ Error playing primary sound: $e");
-      try {
-        await _audioPlayer.play(UrlSource(
-          'https://www.soundjay.com/buttons/sounds/beep-07a.mp3',
-        ));
-      } catch (e2) {
-        debugPrint("❌ Fallback audio also failed: $e2");
-      }
+      debugPrint("❌ Error playing local audio alert: $e");
     }
   }
 
@@ -1622,14 +1621,10 @@ class _AcceptedBookingsTabState extends State<_AcceptedBookingsTab> {
     final bookingId = booking['id'];
     final salonId = widget.selectedShop['id'];
 
-<<<<<<< HEAD
     double bookingRevenue =
         ((booking['amount_payable_to_salon'] ?? booking['price']) as num?)
                 ?.toDouble() ??
             0.0;
-=======
-    double bookingRevenue = (booking['price'] as num?)?.toDouble() ?? 0.0;
->>>>>>> ae3954f (Save local Trimso changes)
     final addons = booking['addons'] as List<dynamic>? ?? [];
     for (var addon in addons) {
       if (addon['status'] == 'accepted') {
@@ -2161,11 +2156,7 @@ class _MyShopTabState extends State<_MyShopTab> {
 
       final res = await Supabase.instance.client
           .from('bookings')
-<<<<<<< HEAD
           .select('price, amount_payable_to_salon, status, addons')
-=======
-          .select('price, status, addons')
->>>>>>> ae3954f (Save local Trimso changes)
           .eq('salon_id', shopId)
           .neq('status', 'rejected');
 
@@ -2175,13 +2166,9 @@ class _MyShopTabState extends State<_MyShopTab> {
 
       for (var b in list) {
         if (b['status'] == 'completed') {
-<<<<<<< HEAD
           revenue += ((b['amount_payable_to_salon'] ?? b['price']) as num?)
                   ?.toDouble() ??
               0;
-=======
-          revenue += (b['price'] as num?)?.toDouble() ?? 0;
->>>>>>> ae3954f (Save local Trimso changes)
           final addons = b['addons'] as List<dynamic>? ?? [];
           for (var addon in addons) {
             if (addon['status'] == 'accepted') {
@@ -2286,7 +2273,8 @@ class _MyShopTabState extends State<_MyShopTab> {
                       color: borderLight,
                       image: imageUrl.isNotEmpty
                           ? DecorationImage(
-                              image: NetworkImage(imageUrl), fit: BoxFit.cover)
+                              image: CachedNetworkImageProvider(imageUrl),
+                              fit: BoxFit.cover)
                           : null,
                     ),
                     child: imageUrl.isEmpty
@@ -3105,15 +3093,11 @@ class _BookingCard extends StatelessWidget {
     final initials = name.isNotEmpty ? name[0].toUpperCase() : '?';
 
     final service = booking['service_name'] ?? 'Service';
-<<<<<<< HEAD
     final price = ((booking['amount_payable_to_salon'] ?? booking['price']) as num?)
             ?.toDouble() ??
         0.0;
     final platformCharge =
         (booking['platform_booking_charge'] as num?)?.toDouble();
-=======
-    final price = (booking['price'] as num?)?.toDouble() ?? 0.0;
->>>>>>> ae3954f (Save local Trimso changes)
     final dt = DateTime.parse(booking['booking_date']).toLocal();
     final dateStr = DateFormat('d MMM • h:mm a').format(dt);
     final paymentStatus = booking['payment_status'] ?? 'pending';
@@ -3264,7 +3248,6 @@ class _BookingCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-<<<<<<< HEAD
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -3293,15 +3276,6 @@ class _BookingCard extends StatelessWidget {
                         ),
                       ),
                   ],
-=======
-                Text(
-                  "₹${price.toStringAsFixed(0)}",
-                  style: GoogleFonts.poppins(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: isReschedule ? primaryTeal : accentOrange,
-                  ),
->>>>>>> ae3954f (Save local Trimso changes)
                 ),
               ],
             ),

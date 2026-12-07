@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -10,6 +11,7 @@ import 'login_page.dart';
 import 'barber_dashboard_page.dart';
 import 'fill_profile_page.dart';
 import 'change_password_page.dart';
+import 'terms_and_conditions_page.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -277,7 +279,7 @@ class _ProfilePageState extends State<ProfilePage> {
       context,
       MaterialPageRoute(
           builder: (_) => const FillProfilePage(isEditMode: true)),
-    );
+    ).then((_) => _fetchUserData());
   }
 
   void _goToChangePassword() {
@@ -454,15 +456,23 @@ class _ProfilePageState extends State<ProfilePage> {
               padding: const EdgeInsets.all(24),
               child: Column(
                 children: [
-                  CircleAvatar(
-                    radius: 50,
-                    backgroundColor: primaryTeal.withValues(alpha: 0.1),
-                    backgroundImage: _userData?['avatar_url'] != null
-                        ? NetworkImage(_userData!['avatar_url'])
-                        : null,
-                    child: _userData?['avatar_url'] == null
-                        ? Icon(Icons.person, size: 50, color: primaryTeal)
-                        : null,
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: primaryTeal.withValues(alpha: 0.25), width: 2),
+                    ),
+                    child: CircleAvatar(
+                      radius: 48,
+                      backgroundColor: primaryTeal.withValues(alpha: 0.1),
+                      backgroundImage: _userData?['avatar_url'] != null
+                          ? CachedNetworkImageProvider(_userData!['avatar_url'])
+                          : null,
+                      child: _userData?['avatar_url'] == null
+                          ? Icon(Icons.person, size: 48, color: primaryTeal)
+                          : null,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Text(
@@ -495,6 +505,16 @@ class _ProfilePageState extends State<ProfilePage> {
                   _menuItem(
                       Icons.help_outline, "Help & Support", _showHelpSupport),
                   _menuItem(Icons.info_outline, "About Us", _showAboutUs),
+                  _menuItem(
+                    Icons.gavel_rounded,
+                    "Terms & Conditions",
+                    () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const TermsAndConditionsPage(),
+                      ),
+                    ),
+                  ),
                   _menuItem(Icons.delete_forever, "Delete Account", _confirmAccountDeletion, color: Colors.red),
                   _menuItem(Icons.logout, "Logout", () => _logout(context),
                       color: Colors.red.shade600),

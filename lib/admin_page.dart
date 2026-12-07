@@ -1,3 +1,5 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -20,6 +22,8 @@ class _AdminPageState extends State<AdminPage>
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = "";
   final _supabase = Supabase.instance.client;
+  late Future<List<Map<String, dynamic>>> _shopsFuture;
+  late Future<List<Map<String, dynamic>>> _revenuesFuture;
 
   final Color primaryTeal = const Color(0xFF147D73);
   final Color backgroundLight = const Color(0xFFF8F9FA);
@@ -28,9 +32,27 @@ class _AdminPageState extends State<AdminPage>
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
+    _shopsFuture = _fetchShops();
+    _revenuesFuture = _fetchShopRevenues();
     _searchCtrl.addListener(() {
       setState(() => _searchQuery = _searchCtrl.text.toLowerCase());
     });
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchShops() async {
+    final res = await _supabase
+        .from('barber_shops')
+        .select('id, name, address, image_urls, is_open, owner_id, created_at')
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(res);
+  }
+
+  void _refreshShops() {
+    if (mounted) {
+      setState(() {
+        _shopsFuture = _fetchShops();
+      });
+    }
   }
 
   @override
@@ -137,6 +159,7 @@ class _AdminPageState extends State<AdminPage>
   }
 
   void _showUserActionSheet(Map<String, dynamic> user) {
+    final bool isSuspended = user['is_suspended'] == true;
     showModalBottomSheet(
       context: context,
       constraints: const BoxConstraints(maxWidth: 500),
@@ -162,7 +185,10 @@ class _AdminPageState extends State<AdminPage>
                 Navigator.pop(context);
                 _showRolePicker(user);
               }),
-              _buildActionTile(Icons.block, "Suspend Account", Colors.red, () {
+              _buildActionTile(
+                  isSuspended ? Icons.check_circle_outline : Icons.block,
+                  isSuspended ? "Unsuspend Account" : "Suspend Account",
+                  isSuspended ? Colors.green : Colors.red, () {
                 Navigator.pop(context);
                 _confirmSuspension(user);
               }),
@@ -190,18 +216,71 @@ class _AdminPageState extends State<AdminPage>
   }
 
   void _confirmSuspension(Map<String, dynamic> user) {
+    final bool currentlySuspended = user['is_suspended'] == true;
+    final bool nextState = !currentlySuspended;
+    final String displayName = user['full_name']?.toString() ?? 'this user';
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text("Confirm Suspension"),
-        content: Text("Are you sure you want to suspend ${user['full_name']}?"),
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          nextState ? "Confirm Suspension" : "Confirm Reactivation",
+          style: GoogleFonts.poppins(fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          nextState
+              ? "Are you sure you want to suspend $displayName? They will be blocked from signing in or booking until reactivated."
+              : "Restore full access for $displayName?",
+          style: GoogleFonts.poppins(fontSize: 14),
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.pop(ctx),
               child: const Text("Cancel")),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("Suspend", style: TextStyle(color: Colors.red)),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: nextState ? Colors.red : Colors.green,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              try {
+                try {
+                  await _supabase.rpc('admin_set_user_suspension', params: {
+                    'p_user_id': user['id'],
+                    'p_is_suspended': nextState,
+                  });
+                } catch (_) {
+                  await _supabase
+                      .from('profiles')
+                      .update({'is_suspended': nextState}).eq('id', user['id']);
+                }
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(nextState
+                          ? "$displayName suspended."
+                          : "$displayName reactivated."),
+                      backgroundColor:
+                          nextState ? Colors.red.shade700 : Colors.green,
+                    ),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text("Failed to update user status: $e"),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+              }
+            },
+            child: Text(nextState ? "Suspend" : "Reactivate"),
           ),
         ],
       ),
@@ -270,6 +349,7 @@ class _AdminPageState extends State<AdminPage>
       }
 
       if (mounted) {
+        _refreshShops();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Shop "$shopName" deleted permanently!'),
@@ -356,7 +436,7 @@ class _AdminPageState extends State<AdminPage>
         onPressed: () => Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const BarberShopDetailsPage()),
-        ),
+        ).then((_) => _refreshShops()),
         backgroundColor: primaryTeal,
         icon: const Icon(Icons.add, color: Colors.white),
         label: Text(
@@ -377,7 +457,18 @@ class _AdminPageState extends State<AdminPage>
         IconButton(
           icon: const Icon(Icons.logout_rounded, color: Colors.white),
           onPressed: () async {
+            final uid = _supabase.auth.currentUser?.id;
+            if (uid != null) {
+              try {
+                await _supabase
+                    .from('profiles')
+                    .update({'fcm_token': null}).eq('id', uid);
+              } catch (_) {}
+            }
             await _supabase.auth.signOut();
+            try {
+              await FirebaseMessaging.instance.deleteToken();
+            } catch (_) {}
             if (mounted) {
               Navigator.pushAndRemoveUntil(
                 context,
@@ -552,16 +643,39 @@ class _AdminPageState extends State<AdminPage>
                   ),
                 ),
                 title: Text(
-                  user['full_name'] ?? "No Name",
+                  (user['full_name'] ?? "No Name").toString(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
                       fontWeight: FontWeight.w600, fontSize: 15),
                 ),
                 subtitle: Text(
-                  user['user_type'] ?? "Customer",
+                  user['is_suspended'] == true
+                      ? "${user['user_type'] ?? 'Customer'} • SUSPENDED"
+                      : (user['user_type'] ?? "Customer").toString(),
                   style: GoogleFonts.poppins(
-                      fontSize: 13, color: Colors.grey.shade600),
+                      fontSize: 12,
+                      color: user['is_suspended'] == true
+                          ? Colors.red.shade700
+                          : Colors.grey.shade600),
                 ),
-                trailing: _buildRoleBadge(user['user_type']),
+                trailing: user['is_suspended'] == true
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Text(
+                          "SUSPENDED",
+                          style: TextStyle(
+                              color: Colors.red,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold),
+                        ),
+                      )
+                    : _buildRoleBadge(user['user_type']),
               ),
             );
           },
@@ -571,268 +685,328 @@ class _AdminPageState extends State<AdminPage>
   }
 
   Widget _buildShopList(bool isDesktop, Size size) {
-    return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: _supabase.from('barber_shops').stream(primaryKey: ['id']),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return Center(
-              child: SpinKitPulsingGrid(color: primaryTeal, size: 50.0));
-        }
-        final filtered = snapshot.data!
-            .where((s) => s['name'].toLowerCase().contains(_searchQuery))
-            .toList();
-
-        int crossAxisCount = size.width > 1000 ? 3 : (size.width > 600 ? 2 : 1);
-
-        return GridView.builder(
-          padding: const EdgeInsets.all(16),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            mainAxisExtent: 100,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-          ),
-          itemCount: filtered.length,
-          itemBuilder: (context, index) {
-            final shop = filtered[index];
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOut,
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 12,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-                border: Border.all(color: Colors.grey.shade100),
-              ),
-              child: ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16)),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) =>
-                          BarberShopDetailsPage(shopId: shop['id'])),
-                ),
-                leading: Hero(
-                  tag: 'shop_img_${shop['id']}',
-                  child: Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      color: Colors.grey[100],
-                      image: (shop['image_urls'] != null &&
-                              (shop['image_urls'] as List).isNotEmpty)
-                          ? DecorationImage(
-                              image: NetworkImage(shop['image_urls'][0]),
-                              fit: BoxFit.cover)
-                          : null,
-                      boxShadow: [
-                        BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.1),
-                            blurRadius: 4,
-                            offset: const Offset(0, 2))
-                      ],
-                    ),
-                    child: (shop['image_urls'] == null ||
-                            (shop['image_urls'] as List).isEmpty)
-                        ? Icon(Icons.storefront,
-                            color: primaryTeal.withValues(alpha: 0.6))
-                        : null,
-                  ),
-                ),
-                title: Text(
-                  shop['name'],
-                  style: GoogleFonts.poppins(
-                      fontWeight: FontWeight.w600, fontSize: 15),
-                ),
-                subtitle: Text(
-                  shop['address'] ?? "No Address",
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                      fontSize: 13, color: Colors.grey.shade600),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded,
-                          color: Colors.redAccent, size: 22),
-                      tooltip: "Delete Shop",
-                      onPressed: () => _showDeleteShopConfirmation(shop),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                          color: primaryTeal.withValues(alpha: 0.1),
-                          shape: BoxShape.circle),
-                      child:
-                          Icon(Icons.edit_rounded, color: primaryTeal, size: 18),
-                    ),
-                  ],
-                ),
+    return RefreshIndicator(
+      color: primaryTeal,
+      onRefresh: () async => _refreshShops(),
+      child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _shopsFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return Center(
+                child: SpinKitPulsingGrid(color: primaryTeal, size: 50.0));
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Text(
+                "Error loading shops: ${snapshot.error}",
+                style: GoogleFonts.poppins(color: Colors.grey),
               ),
             );
-          },
-        );
-      },
+          }
+          final shops = snapshot.data ?? [];
+          final filtered = shops.where((s) {
+            final name = (s['name'] ?? '').toString().toLowerCase();
+            final addr = (s['address'] ?? '').toString().toLowerCase();
+            return name.contains(_searchQuery) || addr.contains(_searchQuery);
+          }).toList();
+
+          if (filtered.isEmpty) {
+            return ListView(
+              children: [
+                const SizedBox(height: 80),
+                Center(
+                  child: Text(
+                    "No shops match your search.",
+                    style: GoogleFonts.poppins(color: Colors.grey),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          int crossAxisCount =
+              size.width > 1000 ? 3 : (size.width > 600 ? 2 : 1);
+
+          return GridView.builder(
+            padding: const EdgeInsets.all(16),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: crossAxisCount,
+              mainAxisExtent: 100,
+              crossAxisSpacing: 16,
+              mainAxisSpacing: 16,
+            ),
+            itemCount: filtered.length,
+            itemBuilder: (context, index) {
+              final shop = filtered[index];
+              final List<dynamic> imgs =
+                  shop['image_urls'] is List ? shop['image_urls'] as List : [];
+              final String? thumb =
+                  imgs.isNotEmpty ? imgs[0]?.toString() : null;
+
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOut,
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 12,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                  border: Border.all(color: Colors.grey.shade100),
+                ),
+                child: ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16)),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) =>
+                            BarberShopDetailsPage(shopId: shop['id'])),
+                  ).then((_) => _refreshShops()),
+                  leading: Hero(
+                    tag: 'shop_img_${shop['id']}',
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        color: Colors.grey[100],
+                        image: (thumb != null && thumb.isNotEmpty)
+                            ? DecorationImage(
+                                image: CachedNetworkImageProvider(thumb),
+                                fit: BoxFit.cover)
+                            : null,
+                        boxShadow: [
+                          BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.1),
+                              blurRadius: 4,
+                              offset: const Offset(0, 2))
+                        ],
+                      ),
+                      child: (thumb == null || thumb.isEmpty)
+                          ? Icon(Icons.storefront,
+                              color: primaryTeal.withValues(alpha: 0.6))
+                          : null,
+                    ),
+                  ),
+                  title: Text(
+                    (shop['name'] ?? 'Unnamed Salon').toString(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.w600, fontSize: 15),
+                  ),
+                  subtitle: Text(
+                    (shop['address'] ?? "No Address").toString(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                        fontSize: 13, color: Colors.grey.shade600),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded,
+                            color: Colors.redAccent, size: 22),
+                        tooltip: "Delete Shop",
+                        onPressed: () => _showDeleteShopConfirmation(shop),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                            color: primaryTeal.withValues(alpha: 0.1),
+                            shape: BoxShape.circle),
+                        child: Icon(Icons.edit_rounded,
+                            color: primaryTeal, size: 18),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 
   Widget _buildRevenueTab() {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _fetchShopRevenues(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-              child: SpinKitPulsingGrid(color: Color(0xFF147D73), size: 50.0));
-        }
+    return RefreshIndicator(
+      color: primaryTeal,
+      onRefresh: () async {
+        setState(() {
+          _revenuesFuture = _fetchShopRevenues();
+        });
+      },
+      child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _revenuesFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+                child:
+                    SpinKitPulsingGrid(color: Color(0xFF147D73), size: 50.0));
+          }
 
-        if (snapshot.hasError) {
-          return Center(
-              child: Text("Error loading revenue: ${snapshot.error}"));
-        }
+          if (snapshot.hasError) {
+            return Center(
+                child: Text("Error loading revenue: ${snapshot.error}"));
+          }
 
-        final revenues = snapshot.data ?? [];
+          final revenues = snapshot.data ?? [];
 
-        if (revenues.isEmpty) {
-          return const Center(
-            child: Text(
-              "No revenue data available yet",
-              style: TextStyle(fontSize: 16, color: Colors.grey),
-            ),
-          );
-        }
-
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: revenues.length,
-          itemBuilder: (context, index) {
-            final shop = revenues[index];
-            final revenue = (shop['revenue'] as num?)?.toDouble() ?? 0.0;
-
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOut,
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 14,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: ListTile(
-                contentPadding: const EdgeInsets.all(16),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20)),
-                leading: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        primaryTeal.withValues(alpha: 0.15),
-                        primaryTeal.withValues(alpha: 0.05)
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.storefront_rounded,
-                      color: Color(0xFF147D73), size: 28),
-                ),
-                title: Text(
-                  shop['name'] ?? 'Unnamed Salon',
-                  style: GoogleFonts.poppins(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 17,
-                    color: const Color(0xFF1E293B),
-                  ),
-                ),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 4.0),
-                  child: Text(
-                    "Total Revenue",
-                    style: GoogleFonts.poppins(
-                      color: Colors.grey[600],
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-                trailing: Text(
-                  "₹${revenue.toStringAsFixed(0)}",
-                  style: GoogleFonts.poppins(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: primaryTeal,
-                  ),
-                ),
+          if (revenues.isEmpty) {
+            return const Center(
+              child: Text(
+                "No revenue data available yet",
+                style: TextStyle(fontSize: 16, color: Colors.grey),
               ),
             );
-          },
-        );
-      },
+          }
+
+          return ListView.builder(
+            padding: const EdgeInsets.all(16),
+            itemCount: revenues.length,
+            itemBuilder: (context, index) {
+              final shop = revenues[index];
+              final revenue = (shop['revenue'] as num?)?.toDouble() ?? 0.0;
+
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOut,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 14,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.all(16),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
+                  leading: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          primaryTeal.withValues(alpha: 0.15),
+                          primaryTeal.withValues(alpha: 0.05)
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.storefront_rounded,
+                        color: Color(0xFF147D73), size: 28),
+                  ),
+                  title: Text(
+                    shop['name'] ?? 'Unnamed Salon',
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 17,
+                      color: const Color(0xFF1E293B),
+                    ),
+                  ),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 4.0),
+                    child: Text(
+                      "Total Revenue",
+                      style: GoogleFonts.poppins(
+                        color: Colors.grey[600],
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  trailing: Text(
+                    "₹${revenue.toStringAsFixed(0)}",
+                    style: GoogleFonts.poppins(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: primaryTeal,
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 
   Future<List<Map<String, dynamic>>> _fetchShopRevenues() async {
     try {
-      final shopsRes = await _supabase.from('barber_shops').select('id, name');
-
-      final List<Map<String, dynamic>> result = [];
-
-      for (final shop in shopsRes) {
-        final revenueRes = await _supabase
-            .from('bookings')
-<<<<<<< HEAD
-            .select('price, amount_payable_to_salon, addons')
-=======
-            .select('price, addons')
->>>>>>> ae3954f (Save local Trimso changes)
-            .eq('salon_id', shop['id'])
-            .eq('status', 'completed');
-        double total = 0.0;
-        for (var row in revenueRes) {
-<<<<<<< HEAD
-          total += ((row['amount_payable_to_salon'] ?? row['price']) as num?)
-                  ?.toDouble() ??
-              0.0;
-=======
-          total += (row['price'] as num?)?.toDouble() ?? 0.0;
->>>>>>> ae3954f (Save local Trimso changes)
-          final addons = row['addons'] as List<dynamic>? ?? [];
-          for (var addon in addons) {
-            if (addon['status'] == 'accepted') {
-              total += (addon['price'] as num?)?.toDouble() ?? 0.0;
-            }
-          }
+      // Primary fast path: single server-side aggregation RPC
+      try {
+        final rpcRes = await _supabase.rpc('admin_get_shop_revenues');
+        if (rpcRes is List) {
+          final rows = List<Map<String, dynamic>>.from(
+            rpcRes.map((r) => Map<String, dynamic>.from(r as Map)),
+          );
+          rows.sort((a, b) => ((b['revenue'] as num?)?.toDouble() ?? 0.0)
+              .compareTo((a['revenue'] as num?)?.toDouble() ?? 0.0));
+          return rows;
         }
-
-        result.add({
-          'id': shop['id'],
-          'name': shop['name'] ?? 'Unnamed Salon',
-          'revenue': total,
-        });
+      } catch (rpcErr) {
+        debugPrint(
+            "[AdminPage] RPC admin_get_shop_revenues fallback: $rpcErr");
       }
 
-      result.sort(
-          (a, b) => (b['revenue'] as double).compareTo(a['revenue'] as double));
+      // Parallel 2-query fallback (eliminates N+1 per-shop queries)
+      final res = await Future.wait<dynamic>([
+        _supabase.from('barber_shops').select('id, name'),
+        _supabase
+            .from('bookings')
+            .select('salon_id, price, amount_payable_to_salon, addons')
+            .eq('status', 'completed'),
+      ]);
+
+      final shopsRes = List<Map<String, dynamic>>.from(res[0] as List);
+      final bookingsRes = List<Map<String, dynamic>>.from(res[1] as List);
+
+      final Map<int, double> revenueBySalon = {};
+      for (final row in bookingsRes) {
+        final salonId = (row['salon_id'] as num?)?.toInt();
+        if (salonId == null) continue;
+        double amt =
+            ((row['amount_payable_to_salon'] ?? row['price']) as num?)
+                    ?.toDouble() ??
+                0.0;
+        final addons = row['addons'] as List<dynamic>? ?? [];
+        for (final addon in addons) {
+          if (addon is Map && addon['status'] == 'accepted') {
+            amt += (addon['price'] as num?)?.toDouble() ?? 0.0;
+          }
+        }
+        revenueBySalon[salonId] = (revenueBySalon[salonId] ?? 0.0) + amt;
+      }
+
+      final List<Map<String, dynamic>> result = shopsRes.map((shop) {
+        final sid = (shop['id'] as num).toInt();
+        return {
+          'id': sid,
+          'name': shop['name'] ?? 'Unnamed Salon',
+          'revenue': revenueBySalon[sid] ?? 0.0,
+        };
+      }).toList();
+
+      result.sort((a, b) =>
+          (b['revenue'] as double).compareTo(a['revenue'] as double));
       return result;
     } catch (e) {
       debugPrint("Error fetching shop revenues: $e");

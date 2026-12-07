@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -6,10 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
 import 'map_page.dart';
 import 'owner_home_page.dart';
-<<<<<<< HEAD
 import 'platform_charge_service.dart';
-=======
->>>>>>> ae3954f (Save local Trimso changes)
 
 class BarberShopDetailsPage extends StatefulWidget {
   final int? shopId;
@@ -37,13 +35,10 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
 
   double? _latitude;
   double? _longitude;
-<<<<<<< HEAD
   int? _cityId;
   String? _cityName;
   String? _stateName;
   String? _countryName;
-=======
->>>>>>> ae3954f (Save local Trimso changes)
   bool _isSaving = false;
   bool _isLoadingData = true;
 
@@ -69,15 +64,33 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
     }
   }
 
+  @override
+  void dispose() {
+    _shopNameCtrl.dispose();
+    _shopPhoneCtrl.dispose();
+    _descriptionCtrl.dispose();
+    _facilitiesCtrl.dispose();
+    _locationCtrl.dispose();
+    _buildingCtrl.dispose();
+    _floorCtrl.dispose();
+    for (final s in _services) {
+      for (final c in s.values) {
+        c.dispose();
+      }
+    }
+    for (final m in _staff) {
+      for (final c in m.values) {
+        c.dispose();
+      }
+    }
+    super.dispose();
+  }
+
   Future<void> _loadExistingData() async {
     try {
       final shopData = await Supabase.instance.client
           .from('barber_shops')
-<<<<<<< HEAD
           .select('*, cities(name, state, country)')
-=======
-          .select()
->>>>>>> ae3954f (Save local Trimso changes)
           .eq('id', widget.shopId!)
           .single();
 
@@ -102,7 +115,6 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
           _floorCtrl.text = shopData['floor_no'] ?? '';
           _latitude = shopData['latitude'];
           _longitude = shopData['longitude'];
-<<<<<<< HEAD
           _cityId = (shopData['city_id'] as num?)?.toInt();
           final cityObj = shopData['cities'] as Map<String, dynamic>?;
           _cityName = cityObj?['name']?.toString() ??
@@ -111,8 +123,6 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
               );
           _stateName = cityObj?['state']?.toString();
           _countryName = cityObj?['country']?.toString() ?? 'India';
-=======
->>>>>>> ae3954f (Save local Trimso changes)
           _selectedGenderType = shopData['target_gender'];
 
           if (shopData['image_urls'] != null) {
@@ -219,7 +229,6 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
       final openingHours =
           '${_formatTimeOfDay(_openingTime)} - ${_formatTimeOfDay(_closingTime)}';
 
-<<<<<<< HEAD
       final String? resolvedCityInput = (_cityName != null && _cityName!.trim().isNotEmpty)
           ? _cityName!.trim()
           : PlatformChargeService.extractCityFromAddress(_locationCtrl.text.trim());
@@ -233,17 +242,12 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
         ) ?? _cityId;
       }
 
-=======
->>>>>>> ae3954f (Save local Trimso changes)
       final Map<String, dynamic> shopData = {
         'owner_id': userId,
         'name': _shopNameCtrl.text.trim(),
         'shop_phone': _shopPhoneCtrl.text.trim(),
         'address': _locationCtrl.text.trim(),
-<<<<<<< HEAD
         if (resolvedCityId != null) 'city_id': resolvedCityId,
-=======
->>>>>>> ae3954f (Save local Trimso changes)
         'building_name': _buildingCtrl.text.trim(),
         'floor_no': _floorCtrl.text.trim(),
         'latitude': _latitude,
@@ -357,7 +361,11 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
   }
 
   void _removeService(int index) {
-    setState(() => _services.removeAt(index));
+    final removed = _services.removeAt(index);
+    for (final c in removed.values) {
+      c.dispose();
+    }
+    setState(() {});
   }
 
   void _addStaff() {
@@ -368,12 +376,19 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
         }));
   }
 
+  void _removeStaff(int index) {
+    final removed = _staff.removeAt(index);
+    for (final c in removed.values) {
+      c.dispose();
+    }
+    setState(() {});
+  }
+
 
   Future<void> _openMap() async {
     final result = await Navigator.push(context,
         MaterialPageRoute(builder: (context) => const MapPickerPage()));
     if (result != null && result is Map<String, dynamic>) {
-<<<<<<< HEAD
       final pickedAddress = result['address']?.toString() ?? '';
       final rawCity = result['city']?.toString();
       final extractedCity = (rawCity != null && rawCity.trim().isNotEmpty)
@@ -388,12 +403,6 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
         _stateName = result['state']?.toString();
         _countryName = result['country']?.toString() ?? 'India';
         _cityId = null;
-=======
-      setState(() {
-        _locationCtrl.text = result['address'] ?? '';
-        _latitude = result['lat'];
-        _longitude = result['lng'];
->>>>>>> ae3954f (Save local Trimso changes)
       });
     }
   }
@@ -440,6 +449,12 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
               const SizedBox(height: 16),
               _buildTextField("Description", _descriptionCtrl,
                   isMultiline: true),
+              const SizedBox(height: 16),
+              _buildTextField(
+                "Facilities (e.g. Wi-Fi, AC, Parking - Optional)",
+                _facilitiesCtrl,
+                isRequired: false,
+              ),
               const SizedBox(height: 24),
               _buildSectionTitle("Location Details"),
               const SizedBox(height: 12),
@@ -456,7 +471,6 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
                   ),
                 ),
               ),
-<<<<<<< HEAD
               if (_cityName != null && _cityName!.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Container(
@@ -482,13 +496,15 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
                   ),
                 ),
               ],
-=======
->>>>>>> ae3954f (Save local Trimso changes)
               const SizedBox(height: 16),
               Row(children: [
-                Expanded(child: _buildTextField("Building", _buildingCtrl)),
+                Expanded(
+                    child: _buildTextField("Building (Optional)", _buildingCtrl,
+                        isRequired: false)),
                 const SizedBox(width: 16),
-                Expanded(child: _buildTextField("Floor", _floorCtrl))
+                Expanded(
+                    child: _buildTextField("Floor (Optional)", _floorCtrl,
+                        isRequired: false))
               ]),
               const SizedBox(height: 24),
               _buildSectionTitle("Opening Hours"),
@@ -550,6 +566,64 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
                   label: const Text("Add Service",
                       style: TextStyle(color: primaryTeal))),
               const SizedBox(height: 24),
+              _buildSectionTitle("Staff Members"),
+              ..._staff.asMap().entries.map((entry) => Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.grey[200]!),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildTextField(
+                                "Staff Name",
+                                entry.value['name']!,
+                                isRequired: false,
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => _removeStaff(entry.key),
+                              icon: const Icon(Icons.remove_circle_outline,
+                                  color: Colors.red),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildTextField(
+                                "Phone (Optional)",
+                                entry.value['phone']!,
+                                isPhone: true,
+                                isRequired: false,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _buildTextField(
+                                "Specialty (Optional)",
+                                entry.value['specialty']!,
+                                isRequired: false,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  )),
+              TextButton.icon(
+                  onPressed: _addStaff,
+                  icon: const Icon(Icons.person_add_alt_1_rounded,
+                      color: primaryTeal),
+                  label: const Text("Add Staff Member",
+                      style: TextStyle(color: primaryTeal))),
+              const SizedBox(height: 24),
               _buildSectionTitle("Shop Photos"),
               const Text(
                   "The first image is your showcase photo. Long press to reorder.",
@@ -607,7 +681,8 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
   Widget _buildTextField(String label, TextEditingController controller,
       {bool isPhone = false,
       bool isNumeric = false,
-      bool isMultiline = false}) {
+      bool isMultiline = false,
+      bool isRequired = true}) {
     return TextFormField(
       controller: controller,
       keyboardType: isPhone
@@ -617,7 +692,9 @@ class _BarberShopDetailsPageState extends State<BarberShopDetailsPage> {
               : (isMultiline ? TextInputType.multiline : TextInputType.text)),
       maxLines: isMultiline ? null : 1,
       minLines: isMultiline ? 3 : 1,
-      validator: (val) => val!.isEmpty ? "Required" : null,
+      validator: isRequired
+          ? (val) => val == null || val.trim().isEmpty ? "Required" : null
+          : null,
       decoration: _inputDecoration(label),
     );
   }
@@ -736,8 +813,24 @@ class _ImageCard extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: item.isNetwork
-              ? Image.network(item.url!,
-                  fit: BoxFit.cover, height: 130, width: 130)
+              ? CachedNetworkImage(
+                  imageUrl: item.url!,
+                  memCacheWidth: 400,
+                  fit: BoxFit.cover,
+                  height: 130,
+                  width: 130,
+                  placeholder: (_, __) => Container(
+                    height: 130,
+                    width: 130,
+                    color: Colors.grey[200],
+                  ),
+                  errorWidget: (_, __, ___) => Container(
+                    height: 130,
+                    width: 130,
+                    color: Colors.grey[200],
+                    child: const Icon(Icons.broken_image, color: Colors.grey),
+                  ),
+                )
               : Image.file(item.file!,
                   fit: BoxFit.cover, height: 130, width: 130),
         ),

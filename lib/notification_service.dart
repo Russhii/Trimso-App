@@ -523,10 +523,25 @@ class NotificationService {
       channelDescription: kBookingRequestsChannelDesc,
       importance: Importance.max,
       priority: Priority.high,
+      color: const Color(0xFF147D73),
       playSound: true,
       enableVibration: true,
       visibility: NotificationVisibility.public,
       styleInformation: BigTextStyleInformation(body),
+      actions: const <AndroidNotificationAction>[
+        AndroidNotificationAction(
+          kActionAccept,
+          'Accept',
+          showsUserInterface: false,
+          cancelNotification: true,
+        ),
+        AndroidNotificationAction(
+          kActionDecline,
+          'Decline',
+          showsUserInterface: false,
+          cancelNotification: true,
+        ),
+      ],
     );
 
     const iosDetails = DarwinNotificationDetails(

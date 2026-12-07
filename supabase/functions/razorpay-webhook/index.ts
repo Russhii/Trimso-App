@@ -70,7 +70,6 @@ serve(async (req) => {
     const endTime = notes?.end_time;
     const staffId = notes?.staff_id ? Number(notes.staff_id) : null;
 
-<<<<<<< HEAD
     const platformBookingCharge = notes?.platform_booking_charge
       ? Number(notes.platform_booking_charge)
       : amountPaise / 100;
@@ -87,8 +86,6 @@ serve(async (req) => {
       ? Number(notes.platform_charge_config_id)
       : null;
 
-=======
->>>>>>> ae3954f (Save local Trimso changes)
     if (!paymentId || !idempotencyKey || !userId || !salonId || !serviceName || !bookingDate || !endTime) {
       return new Response(JSON.stringify({ received: true, skipped: "missing_booking_notes" }), {
         status: 200,
@@ -106,17 +103,12 @@ serve(async (req) => {
       p_user_id: userId,
       p_salon_id: salonId,
       p_service_name: serviceName,
-<<<<<<< HEAD
       p_price: amountPayableToSalon,
-=======
-      p_price: amountPaise / 100,
->>>>>>> ae3954f (Save local Trimso changes)
       p_booking_date: bookingDate,
       p_end_time: endTime,
       p_payment_id: paymentId,
       p_payment_status: "paid",
       p_staff_id: staffId,
-<<<<<<< HEAD
       p_service_amount: serviceAmount,
       p_coupon_discount: couponDiscount,
       p_amount_payable_to_salon: amountPayableToSalon,
@@ -124,8 +116,6 @@ serve(async (req) => {
       p_total_booking_amount: totalBookingAmount,
       p_platform_charge_city: platformChargeCity,
       p_platform_charge_config_id: platformChargeConfigId,
-=======
->>>>>>> ae3954f (Save local Trimso changes)
     });
 
     if (bookingErr) {

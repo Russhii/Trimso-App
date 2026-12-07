@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -24,6 +25,7 @@ class _HomePageState extends State<HomePage> {
   int _selectedIndex = 0;
   late final PageController _pageController;
   bool _isLoadingGPS = false;
+  bool _isDisposed = false;
 
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = "";
@@ -62,6 +64,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _isDisposed = true;
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     _debounce?.cancel();
@@ -72,10 +75,12 @@ class _HomePageState extends State<HomePage> {
 
   void _onSearchChanged() {
     if (_debounce?.isActive ?? false) _debounce!.cancel();
-    _debounce = Timer(const Duration(milliseconds: 500), () {
-      if (mounted) {
+    final currentText = _searchController.text.trim();
+    setState(() {}); // updates clear icon immediately
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (mounted && currentText != _searchQuery) {
         setState(() {
-          _searchQuery = _searchController.text.trim();
+          _searchQuery = currentText;
         });
         _fetchSalons(_searchQuery);
       }
@@ -84,20 +89,34 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _initData() async {
     await WidgetsBinding.instance.endOfFrame;
-    await _getCurrentLocation();
-    await _fetchUserGender();
+    // Seed map immediately with last known location if available (non-blocking)
+    try {
+      final lastPos = await Geolocator.getLastKnownPosition();
+      if (lastPos != null && mounted && !_isDisposed) {
+        setState(() {
+          _currentLocation = LatLng(lastPos.latitude, lastPos.longitude);
+        });
+        _mapController.move(_currentLocation, 14.0);
+      }
+    } catch (_) {}
+
+    // Fetch gender + salons/markers in parallel with GPS lock so feed renders fast
     await Future.wait([
-      _fetchSalons(_searchQuery),
-      _fetchShopMarkers(),
+      _fetchUserGender().then((_) => Future.wait([
+            _fetchSalons(_searchQuery),
+            _fetchShopMarkers(),
+          ])),
+      _getCurrentLocation(),
     ]);
   }
 
   Future<void> _refresh() async {
     await Future.wait([
+      _fetchUserGender().then((_) => Future.wait([
+            _fetchSalons(_searchQuery),
+            _fetchShopMarkers(),
+          ])),
       _getCurrentLocation(),
-      _fetchUserGender(),
-      _fetchSalons(_searchQuery),
-      _fetchShopMarkers(),
     ]);
   }
 
@@ -112,8 +131,8 @@ class _HomePageState extends State<HomePage> {
           .eq('id', user.id)
           .maybeSingle();
 
-      if (response != null && response['gender'] != null) {
-        String gender = (response['gender'] as String).trim();
+      if (response != null && response['gender'] != null && mounted) {
+        final String gender = (response['gender'] as String).trim();
         setState(() {
           _userGender = gender.toLowerCase() == 'male'
               ? 'Male'
@@ -154,7 +173,6 @@ class _HomePageState extends State<HomePage> {
         }).catchError((e) {
           debugPrint('Salons fetch error: $e');
           if (mounted) setState(() => _isOffline = true);
-
           return _cachedSalons;
         });
       });
@@ -183,16 +201,16 @@ class _HomePageState extends State<HomePage> {
                       border: Border.all(color: Colors.white, width: 2.5),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.2),
-                          blurRadius: 6,
+                          color: Colors.black.withValues(alpha: 0.22),
+                          blurRadius: 8,
                           offset: const Offset(0, 3),
                         ),
                       ],
                     ),
                     child: const Icon(
-                      Icons.storefront,
+                      Icons.storefront_rounded,
                       color: Colors.white,
-                      size: 24,
+                      size: 22,
                     ),
                   ),
                 ),
@@ -209,7 +227,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _getCurrentLocation() async {
     try {
-      setState(() => _isLoadingGPS = true);
+      if (mounted) setState(() => _isLoadingGPS = true);
 
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -218,46 +236,37 @@ class _HomePageState extends State<HomePage> {
 
       if (permission == LocationPermission.always ||
           permission == LocationPermission.whileInUse) {
-        Position position = await Geolocator.getCurrentPosition(
+        final Position position = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 10),
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 8),
           ),
         );
 
-        if (mounted) {
+        if (mounted && !_isDisposed) {
           setState(() {
             _currentLocation = LatLng(position.latitude, position.longitude);
           });
-          _mapController.move(_currentLocation, 15.0);
+          _mapController.move(_currentLocation, 14.5);
         }
       }
     } catch (e) {
       debugPrint("Location Error: $e");
-      Position? lastPos = await Geolocator.getLastKnownPosition();
-      if (lastPos != null && mounted) {
-        setState(() {
-          _currentLocation = LatLng(lastPos.latitude, lastPos.longitude);
-        });
-        _mapController.move(_currentLocation, 15.0);
-      }
     } finally {
-      if (mounted) setState(() => _isLoadingGPS = false);
+      if (mounted && !_isDisposed) setState(() => _isLoadingGPS = false);
     }
   }
 
   double _calculateDistance(dynamic latData, dynamic lngData) {
     if (latData == null || lngData == null) return 0.0;
 
-    double? shopLat = double.tryParse(latData.toString());
-    double? shopLng = double.tryParse(lngData.toString());
+    final double? shopLat = double.tryParse(latData.toString());
+    final double? shopLng = double.tryParse(lngData.toString());
 
     if (shopLat == null || shopLng == null) return 0.0;
 
-    final from = _currentLocation;
-    final to = LatLng(shopLat, shopLng);
-
-    final distanceInMeters = const Distance().distance(from, to);
+    final distanceInMeters =
+        const Distance().distance(_currentLocation, LatLng(shopLat, shopLng));
     return distanceInMeters / 1000.0;
   }
 
@@ -298,42 +307,39 @@ class _HomePageState extends State<HomePage> {
       strokeWidth: 3,
       child: Stack(
         children: [
-          if (_isOffline)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
-                child: Material(
-                  color: Colors.amber.shade700,
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.wifi_off_rounded,
-                            color: Colors.white, size: 16),
-                        const SizedBox(width: 8),
-                        Text(
-                          'You\'re offline – showing cached results',
-                          style: GoogleFonts.poppins(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
           SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(height: MediaQuery.of(context).padding.top + 70),
+                SizedBox(height: MediaQuery.of(context).padding.top + 78),
+                if (_isOffline)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 8, horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade700,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.wifi_off_rounded,
+                            color: Colors.white, size: 16),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'You\'re offline – showing cached results',
+                            style: GoogleFonts.poppins(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 _buildMapCard(),
                 const SizedBox(height: 24),
                 Padding(
@@ -360,31 +366,50 @@ class _HomePageState extends State<HomePage> {
             left: 0,
             right: 0,
             child: SafeArea(
+              bottom: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                 child: Container(
-                  height: 52,
+                  height: 54,
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: const [
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: const Color(0xFFE2E8F0),
+                      width: 1,
+                    ),
+                    boxShadow: [
                       BoxShadow(
-                          color: Colors.black12,
-                          blurRadius: 12,
-                          offset: Offset(0, 5)),
+                        color: Colors.black.withValues(alpha: 0.08),
+                        blurRadius: 16,
+                        offset: const Offset(0, 5),
+                      ),
                     ],
                   ),
                   child: TextField(
                     controller: _searchController,
                     textAlignVertical: TextAlignVertical.center,
+                    style: GoogleFonts.poppins(fontSize: 14, color: textDark),
                     decoration: InputDecoration(
-                      hintText: "Search barber or salon...",
-                      hintStyle: TextStyle(color: textGray, fontSize: 15),
-                      prefixIcon:
-                          Icon(Icons.search, color: primaryTeal, size: 24),
-                      prefixIconConstraints: const BoxConstraints(minWidth: 54),
+                      hintText: "Search barber, salon or area...",
+                      hintStyle:
+                          GoogleFonts.poppins(color: textGray, fontSize: 14),
+                      prefixIcon: Icon(Icons.search_rounded,
+                          color: primaryTeal, size: 22),
+                      prefixIconConstraints: const BoxConstraints(minWidth: 50),
+                      suffixIcon: _searchController.text.isNotEmpty
+                          ? IconButton(
+                              icon: Icon(Icons.close_rounded,
+                                  color: textGray, size: 20),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = "");
+                                _fetchSalons("");
+                              },
+                            )
+                          : null,
                       border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 15),
                       isDense: true,
                     ),
                   ),
@@ -401,17 +426,17 @@ class _HomePageState extends State<HomePage> {
     const double radius = 28.0;
 
     return Container(
-      height: 380,
+      height: 360,
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-            spreadRadius: 2,
+            color: primaryTeal.withValues(alpha: 0.08),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -440,10 +465,18 @@ class _HomePageState extends State<HomePage> {
                       point: _currentLocation,
                       width: 48,
                       height: 48,
-                      child: Icon(
-                        Icons.my_location_rounded,
-                        color: primaryTeal,
-                        size: 34,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: primaryTeal.withValues(alpha: 0.16),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: Icon(
+                            Icons.my_location_rounded,
+                            color: primaryTeal,
+                            size: 26,
+                          ),
+                        ),
                       ),
                     ),
                     ..._shopMarkers,
@@ -452,48 +485,105 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
             Positioned(
-              bottom: 100,
-              right: 20,
-              child: FloatingActionButton(
-                mini: true,
-                backgroundColor: Colors.white,
+              top: 14,
+              left: 14,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.94),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.08),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _isLoadingGPS
+                          ? Icons.gps_not_fixed_rounded
+                          : Icons.explore_rounded,
+                      color: primaryTeal,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _isLoadingGPS
+                          ? "Updating location..."
+                          : "${_shopMarkers.length} Salons Nearby",
+                      style: GoogleFonts.poppins(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: textDark,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: 92,
+              right: 16,
+              child: Material(
+                color: Colors.white,
                 elevation: 6,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16)),
-                onPressed: _getCurrentLocation,
-                child: Icon(
-                  Icons.my_location_rounded,
-                  color: primaryTeal,
-                  size: 28,
+                shadowColor: Colors.black26,
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: _getCurrentLocation,
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: _isLoadingGPS
+                        ? Padding(
+                            padding: const EdgeInsets.all(11),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: primaryTeal,
+                            ),
+                          )
+                        : Icon(
+                            Icons.my_location_rounded,
+                            color: primaryTeal,
+                            size: 22,
+                          ),
+                  ),
                 ),
               ),
             ),
             Align(
               alignment: Alignment.bottomCenter,
               child: Padding(
-                padding: const EdgeInsets.only(bottom: 24),
+                padding: const EdgeInsets.only(bottom: 20),
                 child: SizedBox(
-                  height: 48,
-                  child: ElevatedButton(
+                  height: 46,
+                  child: ElevatedButton.icon(
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => const AllSalonsPage()),
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: primaryTeal,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 32),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(28),
-                      ),
-                      elevation: 4,
-                    ),
-                    child: Text(
+                    icon: const Icon(Icons.grid_view_rounded, size: 18),
+                    label: Text(
                       "View All Nearby Shops",
                       style: GoogleFonts.poppins(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: primaryTeal,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 26),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(28),
+                      ),
+                      elevation: 6,
+                      shadowColor: primaryTeal.withValues(alpha: 0.4),
                     ),
                   ),
                 ),
@@ -511,7 +601,14 @@ class _HomePageState extends State<HomePage> {
       children: [
         Row(
           children: [
-            Icon(Icons.stars, color: accentOrange, size: 26),
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: accentOrange.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(Icons.stars_rounded, color: accentOrange, size: 20),
+            ),
             const SizedBox(width: 10),
             Text(
               title,
@@ -523,15 +620,26 @@ class _HomePageState extends State<HomePage> {
             ),
           ],
         ),
-        GestureDetector(
-          onTap: onSeeAll,
-          child: Text(
-            "See All",
-            style: GoogleFonts.poppins(
-              color: primaryTeal,
-              fontWeight: FontWeight.w600,
-              fontSize: 15,
-            ),
+        TextButton(
+          onPressed: onSeeAll,
+          style: TextButton.styleFrom(
+            foregroundColor: primaryTeal,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          ),
+          child: Row(
+            children: [
+              Text(
+                "See All",
+                style: GoogleFonts.poppins(
+                  color: primaryTeal,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(Icons.arrow_forward_ios_rounded,
+                  size: 13, color: primaryTeal),
+            ],
           ),
         ),
       ],
@@ -542,22 +650,39 @@ class _HomePageState extends State<HomePage> {
     return FutureBuilder<List<Map<String, dynamic>>>(
       future: _salonsFuture,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-              child: SpinKitPulsingGrid(color: Color(0xFF147D73), size: 50.0));
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            _cachedSalons.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 40),
+            child: Center(
+              child: SpinKitPulsingGrid(color: Color(0xFF147D73), size: 48.0),
+            ),
+          );
         }
-        if (snapshot.hasError) {
-          return Center(child: Text("Error: ${snapshot.error}"));
+        if (snapshot.hasError && _cachedSalons.isEmpty) {
+          return Center(
+            child: Text(
+              "Unable to load salons. Pull down to retry.",
+              style: GoogleFonts.poppins(color: textGray),
+            ),
+          );
         }
 
-        final salons = snapshot.data ?? [];
+        final salons = snapshot.data ?? _cachedSalons;
         if (salons.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 60),
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 48),
             child: Center(
-              child: Text(
-                "No salons found",
-                style: TextStyle(fontSize: 16, color: Colors.grey),
+              child: Column(
+                children: [
+                  Icon(Icons.storefront_outlined,
+                      size: 48, color: textGray.withValues(alpha: 0.4)),
+                  const SizedBox(height: 12),
+                  Text(
+                    "No salons found",
+                    style: GoogleFonts.poppins(fontSize: 15, color: textGray),
+                  ),
+                ],
               ),
             ),
           );
@@ -578,6 +703,7 @@ class _HomePageState extends State<HomePage> {
 
     final hasHighRating = rating >= 4.5 && reviewCount > 0;
     final isOpen = salon['is_open'] == true;
+    final imageUrl = _getFirstImage(salon['image_urls']);
 
     final String tier = () {
       final t = salon['promotion_tier']?.toString() ?? 'none';
@@ -598,10 +724,13 @@ class _HomePageState extends State<HomePage> {
     final bool isBasic = tier == 'basic';
 
     final Widget cardBody = Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
+        border: (!isElite && !isPremium)
+            ? Border.all(color: const Color(0xFFE2E8F0), width: 1)
+            : null,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -610,128 +739,66 @@ class _HomePageState extends State<HomePage> {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: Image.network(
-                  _getFirstImage(salon['image_urls']),
-                  width: 100,
-                  height: 100,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    width: 100,
-                    height: 100,
-                    color: Colors.grey.shade200,
-                    child: const Icon(Icons.image_not_supported,
-                        size: 40, color: Colors.grey),
-                  ),
-                ),
+                child: imageUrl.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: imageUrl,
+                        width: 102,
+                        height: 106,
+                        memCacheWidth: 320,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => Container(
+                          width: 102,
+                          height: 106,
+                          color: const Color(0xFFF1F5F9),
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: primaryTeal.withValues(alpha: 0.4),
+                            ),
+                          ),
+                        ),
+                        errorWidget: (_, __, ___) => Container(
+                          width: 102,
+                          height: 106,
+                          color: const Color(0xFFF1F5F9),
+                          child: const Icon(Icons.storefront_rounded,
+                              size: 36, color: Colors.grey),
+                        ),
+                      )
+                    : Container(
+                        width: 102,
+                        height: 106,
+                        color: const Color(0xFFF1F5F9),
+                        child: const Icon(Icons.storefront_rounded,
+                            size: 36, color: Colors.grey),
+                      ),
               ),
               if (isElite)
-                Positioned(
-                  top: 6,
-                  left: 6,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFD97706), Color(0xFFFBBF24)],
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: const [BoxShadow(color: Color(0x3F000000), blurRadius: 4, offset: Offset(0, 1.5))],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.workspace_premium_rounded, color: Colors.white, size: 10),
-                        SizedBox(width: 2),
-                        Text(
-                          "Elite Partner",
-                          style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ),
+                _tierBadge(
+                  icon: Icons.workspace_premium_rounded,
+                  label: "Elite Partner",
+                  gradient: const [Color(0xFFD97706), Color(0xFFFBBF24)],
                 )
               else if (isPremium)
-                Positioned(
-                  top: 6,
-                  left: 6,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF59E0B),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: const [BoxShadow(color: Color(0x3F000000), blurRadius: 4, offset: Offset(0, 1.5))],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.star_rounded, color: Colors.white, size: 10),
-                        SizedBox(width: 2),
-                        Text(
-                          "Spotlight",
-                          style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ),
+                _tierBadge(
+                  icon: Icons.star_rounded,
+                  label: "Spotlight",
+                  color: const Color(0xFFF59E0B),
                 )
               else if (isBasic)
-                Positioned(
-                  top: 6,
-                  left: 6,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF147D73),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.verified_rounded, color: Colors.white, size: 10),
-                        SizedBox(width: 2),
-                        Text(
-                          "Featured",
-                          style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ),
+                _tierBadge(
+                  icon: Icons.verified_rounded,
+                  label: "Featured",
+                  color: primaryTeal,
                 )
               else if (hasHighRating)
-                Positioned(
-                  top: 6,
-                  left: 6,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color:
-                              const Color(0xFFF59E0B).withValues(alpha: 0.4),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: const Text(
-                      "Popular",
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold),
-                    ),
-                  ),
+                _tierBadge(
+                  label: "Popular",
+                  gradient: const [Color(0xFFF59E0B), Color(0xFFD97706)],
                 ),
             ],
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -749,15 +816,17 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    Icon(Icons.star, color: accentOrange, size: 16),
+                    Icon(Icons.star_rounded, color: accentOrange, size: 17),
                     Text(
                       " ${rating.toStringAsFixed(1)} ",
-                      style: const TextStyle(
+                      style: GoogleFonts.poppins(
                           fontWeight: FontWeight.w600, fontSize: 13),
                     ),
                     Text(
-                      "($reviewCount)",
-                      style: TextStyle(color: textGray, fontSize: 12),
+                      reviewCount == 1
+                          ? "(1 review)"
+                          : "($reviewCount reviews)",
+                      style: GoogleFonts.poppins(color: textGray, fontSize: 12),
                     ),
                   ],
                 ),
@@ -767,19 +836,33 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.location_on, color: textGray, size: 14),
+                        Icon(Icons.location_on_outlined,
+                            color: textGray, size: 14),
                         Text(
                           " ${distance.toStringAsFixed(1)} km",
-                          style: TextStyle(color: textGray, fontSize: 12),
+                          style: GoogleFonts.poppins(
+                              color: textGray, fontSize: 12),
                         ),
                       ],
                     ),
-                    Text(
-                      isOpen ? "Open Now" : "Closed",
-                      style: GoogleFonts.poppins(
-                        color: isOpen ? Colors.green : Colors.red,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: isOpen
+                            ? Colors.green.withValues(alpha: 0.1)
+                            : Colors.red.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        isOpen ? "Open Now" : "Closed",
+                        style: GoogleFonts.poppins(
+                          color: isOpen
+                              ? Colors.green.shade700
+                              : Colors.red.shade700,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -794,32 +877,31 @@ class _HomePageState extends State<HomePage> {
                             onPressed: () => _navigateToDetails(salon),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: primaryTeal,
+                              foregroundColor: Colors.white,
                               shape: const StadiumBorder(),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 18),
                               elevation: 0,
                             ),
-                            child: const Text(
+                            child: Text(
                               "Book Now",
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600),
+                              style: GoogleFonts.poppins(
+                                  fontSize: 13, fontWeight: FontWeight.w600),
                             ),
                           )
                         : Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 16, vertical: 8),
                             decoration: BoxDecoration(
-                              color: Colors.grey.shade200,
+                              color: Colors.grey.shade100,
                               borderRadius: BorderRadius.circular(20),
                             ),
-                            child: Center(
-                              child: Text(
-                                "Closed",
-                                style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600),
-                              ),
+                            child: Text(
+                              "Closed",
+                              style: GoogleFonts.poppins(
+                                  color: Colors.grey.shade600,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600),
                             ),
                           ),
                   ),
@@ -837,7 +919,12 @@ class _HomePageState extends State<HomePage> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(22),
               gradient: const LinearGradient(
-                colors: [Color(0xFFD97706), Color(0xFFFBBF24), Color(0xFFF59E0B), Color(0xFFD97706)],
+                colors: [
+                  Color(0xFFD97706),
+                  Color(0xFFFBBF24),
+                  Color(0xFFF59E0B),
+                  Color(0xFFD97706)
+                ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -857,7 +944,11 @@ class _HomePageState extends State<HomePage> {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(22),
                   gradient: const LinearGradient(
-                    colors: [Color(0xFFF59E0B), Color(0xFFEF4444), Color(0xFFF59E0B)],
+                    colors: [
+                      Color(0xFFF59E0B),
+                      Color(0xFFEF4444),
+                      Color(0xFFF59E0B)
+                    ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -873,12 +964,12 @@ class _HomePageState extends State<HomePage> {
               )
             : Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
+                      blurRadius: 14,
+                      offset: const Offset(0, 5),
                     )
                   ],
                 ),
@@ -895,27 +986,104 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _tierBadge({
+    IconData? icon,
+    required String label,
+    Color? color,
+    List<Color>? gradient,
+  }) {
+    return Positioned(
+      top: 6,
+      left: 6,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: gradient == null ? color : null,
+          gradient: gradient != null ? LinearGradient(colors: gradient) : null,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x3F000000),
+                blurRadius: 4,
+                offset: Offset(0, 1.5))
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, color: Colors.white, size: 10),
+              const SizedBox(width: 3),
+            ],
+            Text(
+              label,
+              style: GoogleFonts.poppins(
+                  color: Colors.white,
+                  fontSize: 9,
+                  fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildBottomNav() {
-    return BottomNavigationBar(
-      currentIndex: _selectedIndex,
-      selectedItemColor: primaryTeal,
-      unselectedItemColor: textGray,
-      showSelectedLabels: true,
-      showUnselectedLabels: true,
-      type: BottomNavigationBarType.fixed,
-      onTap: (i) {
-        setState(() => _selectedIndex = i);
-        _pageController.jumpToPage(i);
-      },
-      items: const [
-        BottomNavigationBarItem(icon: Icon(Icons.home_filled), label: "Home"),
-        BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_month), label: "Bookings"),
-        BottomNavigationBarItem(
-            icon: Icon(Icons.chat_bubble_outline), label: "Inbox"),
-        BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline), label: "Profile"),
-      ],
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 14,
+            offset: const Offset(0, -3),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: BottomNavigationBar(
+          currentIndex: _selectedIndex,
+          backgroundColor: Colors.white,
+          elevation: 0,
+          selectedItemColor: primaryTeal,
+          unselectedItemColor: textGray,
+          selectedLabelStyle: GoogleFonts.poppins(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+          unselectedLabelStyle: GoogleFonts.poppins(fontSize: 12),
+          showSelectedLabels: true,
+          showUnselectedLabels: true,
+          type: BottomNavigationBarType.fixed,
+          onTap: (i) {
+            setState(() => _selectedIndex = i);
+            _pageController.jumpToPage(i);
+          },
+          items: const [
+            BottomNavigationBarItem(
+              icon: Icon(Icons.home_outlined),
+              activeIcon: Icon(Icons.home_filled),
+              label: "Home",
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.calendar_month_outlined),
+              activeIcon: Icon(Icons.calendar_month),
+              label: "Bookings",
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.chat_bubble_outline),
+              activeIcon: Icon(Icons.chat_bubble_rounded),
+              label: "Inbox",
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.person_outline),
+              activeIcon: Icon(Icons.person),
+              label: "Profile",
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

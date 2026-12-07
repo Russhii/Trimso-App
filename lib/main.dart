@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'dart:async';
+import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -18,6 +18,9 @@ import 'notification_service.dart';
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 const Color primaryTeal = Color(0xFF147D73);
+const Color lightTeal = Color(0xFF34D195);
+const Color accentOrange = Color(0xFFF59E0B);
+const Color bgLight = Color(0xFFF8FAFC);
 
 final ValueNotifier<bool> isHardcodedAdminNotifier = ValueNotifier(false);
 
@@ -34,8 +37,6 @@ Future<void> _saveFcmTokenOnce(String userId) async {
       return;
     }
 
-    // Keyed by token as well as user: after a logout the token is deleted, so
-    // the next login must persist the new token even for the same account.
     final cacheKey = '$userId:$fcmToken';
     if (_fcmTokenSavedFor == cacheKey) return;
     _fcmTokenSavedFor = cacheKey;
@@ -51,62 +52,67 @@ Future<void> _saveFcmTokenOnce(String userId) async {
   }
 }
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-
-  await dotenv.load(fileName: '.env');
-
+Future<void> _requestPushPermissionAsync() async {
   try {
-    await Supabase.initialize(
-      url: dotenv.env['SUPABASE_URL']!,
-      anonKey: dotenv.env['SUPABASE_ANON_KEY']!,
-    );
-  } catch (e) {
-    debugPrint('❌ Supabase initialization failed: $e');
-  }
-
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-
-    // Firebase rotates device tokens; without this the stored token goes stale
-    // and the device silently stops receiving pushes.
-    FirebaseMessaging.instance.onTokenRefresh.listen((token) async {
-      try {
-        final userId = Supabase.instance.client.auth.currentUser?.id;
-        if (userId == null) return;
-        await Supabase.instance.client
-            .from('profiles')
-            .update({'fcm_token': token}).eq('id', userId);
-        debugPrint("FCM Token refreshed for $userId");
-      } catch (e) {
-        debugPrint("Error persisting refreshed FCM token: $e");
-      }
-    });
-
     final settings = await FirebaseMessaging.instance.requestPermission(
       alert: true,
       badge: true,
       sound: true,
       provisional: false,
     );
-    debugPrint('User granted permission: ${settings.authorizationStatus}');
+    debugPrint('Push permission status: ${settings.authorizationStatus}');
   } catch (e) {
-    debugPrint("❌ Firebase initialization failed: $e");
+    debugPrint("Push permission request skipped: $e");
   }
+}
 
-  // Initialize Notification Service
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await dotenv.load(fileName: '.env');
+
+  await Future.wait([
+    () async {
+      try {
+        await Supabase.initialize(
+          url: dotenv.env['SUPABASE_URL']!,
+          anonKey: dotenv.env['SUPABASE_ANON_KEY']!,
+        );
+      } catch (e) {
+        debugPrint('❌ Supabase initialization failed: $e');
+      }
+    }(),
+    () async {
+      try {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+        FirebaseMessaging.onBackgroundMessage(
+            firebaseMessagingBackgroundHandler);
+        FirebaseMessaging.instance.onTokenRefresh.listen((token) async {
+          try {
+            final userId = Supabase.instance.client.auth.currentUser?.id;
+            if (userId == null) return;
+            await Supabase.instance.client
+                .from('profiles')
+                .update({'fcm_token': token}).eq('id', userId);
+          } catch (e) {
+            debugPrint("Error persisting refreshed FCM token: $e");
+          }
+        });
+      } catch (e) {
+        debugPrint("❌ Firebase initialization failed: $e");
+      }
+    }(),
+  ]);
+
   await NotificationService.instance.init(navigatorKey);
-
-  // Foreground FCM popup is wired once at app scope: registering it inside a
-  // widget build meant a failed getToken() left the app with no popup at all,
-  // and every rebuild stacked another duplicate listener.
   NotificationService.instance.wireForegroundMessaging();
 
   runApp(const MyApp());
+
+  // Request OS notification permission asynchronously after first frame
+  unawaited(_requestPushPermissionAsync());
 }
 
 class MyApp extends StatelessWidget {
@@ -114,25 +120,67 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final baseTheme = ThemeData.light(useMaterial3: true);
     return MaterialApp(
       navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
-      title: 'Salon App',
+      title: 'Trimso',
       theme: ThemeData(
+        useMaterial3: true,
         brightness: Brightness.light,
         primaryColor: primaryTeal,
-        scaffoldBackgroundColor: Colors.grey[50],
-        textTheme: GoogleFonts.poppinsTextTheme(ThemeData.light().textTheme),
-        colorScheme: ColorScheme.fromSwatch(primarySwatch: Colors.teal)
-            .copyWith(secondary: primaryTeal),
-        useMaterial3: true,
+        scaffoldBackgroundColor: bgLight,
+        textTheme: GoogleFonts.poppinsTextTheme(baseTheme.textTheme),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: primaryTeal,
+          primary: primaryTeal,
+          secondary: accentOrange,
+          surface: Colors.white,
+        ),
+        appBarTheme: AppBarTheme(
+          backgroundColor: Colors.white,
+          foregroundColor: const Color(0xFF1E293B),
+          elevation: 0,
+          scrolledUnderElevation: 0.5,
+          titleTextStyle: GoogleFonts.poppins(
+            color: const Color(0xFF1E293B),
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: primaryTeal,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            textStyle: GoogleFonts.poppins(
+              fontWeight: FontWeight.w600,
+              fontSize: 15,
+            ),
+          ),
+        ),
+        snackBarTheme: SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          contentTextStyle: GoogleFonts.poppins(
+            color: Colors.white,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
       ),
       builder: (context, child) {
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: () {
             final FocusScopeNode currentFocus = FocusScope.of(context);
-            if (!currentFocus.hasPrimaryFocus && currentFocus.focusedChild != null) {
+            if (!currentFocus.hasPrimaryFocus &&
+                currentFocus.focusedChild != null) {
               FocusManager.instance.primaryFocus?.unfocus();
             }
           },
@@ -144,8 +192,41 @@ class MyApp extends StatelessWidget {
   }
 }
 
-class AuthWrapper extends StatelessWidget {
+class AuthWrapper extends StatefulWidget {
   const AuthWrapper({super.key});
+
+  @override
+  State<AuthWrapper> createState() => _AuthWrapperState();
+}
+
+class _AuthWrapperState extends State<AuthWrapper> {
+  String? _cachedUserId;
+  Future<Map<String, dynamic>?>? _profileFuture;
+
+  Future<Map<String, dynamic>?> _fetchUserProfile(String userId) async {
+    try {
+      return await Supabase.instance.client
+          .from('profiles')
+          .select('full_name, user_type, is_suspended')
+          .eq('id', userId)
+          .maybeSingle();
+    } catch (_) {
+      // Fallback if is_suspended column migration has not been run yet
+      return await Supabase.instance.client
+          .from('profiles')
+          .select('full_name, user_type')
+          .eq('id', userId)
+          .maybeSingle();
+    }
+  }
+
+  Future<Map<String, dynamic>?> _getProfileFuture(String userId) {
+    if (_cachedUserId != userId || _profileFuture == null) {
+      _cachedUserId = userId;
+      _profileFuture = _fetchUserProfile(userId);
+    }
+    return _profileFuture!;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -162,6 +243,8 @@ class AuthWrapper extends StatelessWidget {
 
         if (user == null) {
           _fcmTokenSavedFor = null;
+          _cachedUserId = null;
+          _profileFuture = null;
           return const LoginPage();
         }
 
@@ -169,22 +252,28 @@ class AuthWrapper extends StatelessWidget {
           _saveFcmTokenOnce(user.id);
         });
 
-        return FutureBuilder(
-          future: Supabase.instance.client
-              .from('profiles')
-              .select('full_name, user_type')
-              .eq('id', user.id)
-              .maybeSingle(),
+        return FutureBuilder<Map<String, dynamic>?>(
+          future: _getProfileFuture(user.id),
           builder: (context, snap) {
             if (snap.connectionState == ConnectionState.waiting) {
               return const Scaffold(
                 body: Center(
-                  child: SpinKitPulsingGrid(color: primaryTeal, size: 60.0),
+                  child: SpinKitPulsingGrid(color: primaryTeal, size: 54.0),
                 ),
               );
             }
 
             final profile = snap.data;
+            if (profile?['is_suspended'] == true) {
+              return _SuspendedAccountView(
+                onSignOut: () async {
+                  _fcmTokenSavedFor = null;
+                  _cachedUserId = null;
+                  _profileFuture = null;
+                  await Supabase.instance.client.auth.signOut();
+                },
+              );
+            }
 
             final String userType =
                 (profile?['user_type'] ?? 'customer').toString().toLowerCase();
@@ -211,6 +300,70 @@ class AuthWrapper extends StatelessWidget {
   }
 }
 
+class _SuspendedAccountView extends StatelessWidget {
+  final Future<void> Function() onSignOut;
+  const _SuspendedAccountView({required this.onSignOut});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: bgLight,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.block_rounded,
+                      color: Colors.redAccent, size: 52),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Account Suspended',
+                  style: GoogleFonts.poppins(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: const Color(0xFF1E293B),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Your account has been suspended by an administrator. Please contact trimso.co@gmail.com for assistance.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    color: const Color(0xFF64748B),
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: 200,
+                  height: 48,
+                  child: ElevatedButton(
+                    onPressed: onSignOut,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: primaryTeal,
+                    ),
+                    child: const Text('Back to Login'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -233,31 +386,31 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: const Duration(milliseconds: 950),
     );
 
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
           parent: _controller,
-          curve: const Interval(0.0, 0.3, curve: Curves.easeIn)),
+          curve: const Interval(0.0, 0.35, curve: Curves.easeIn)),
     );
 
     _logoScaleAnimation = Tween<double>(begin: 0.85, end: 1.0).animate(
       CurvedAnimation(
           parent: _controller,
-          curve: const Interval(0.0, 0.4, curve: Curves.easeOutCubic)),
+          curve: const Interval(0.0, 0.45, curve: Curves.easeOutCubic)),
     );
 
     _scaleAnimation = Tween<double>(begin: 0.0, end: 50.0).animate(
       CurvedAnimation(
           parent: _controller,
-          curve: const Interval(0.3, 1.0, curve: Curves.easeInOutExpo)),
+          curve: const Interval(0.25, 1.0, curve: Curves.easeInOutExpo)),
     );
 
     _controller.forward();
 
     _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
+      if (status == AnimationStatus.completed && mounted) {
         Navigator.pushReplacement(
           context,
           PageRouteBuilder(
@@ -267,7 +420,7 @@ class _SplashScreenState extends State<SplashScreen>
                 (context, animation, secondaryAnimation, child) {
               return FadeTransition(opacity: animation, child: child);
             },
-            transitionDuration: const Duration(milliseconds: 400),
+            transitionDuration: const Duration(milliseconds: 300),
           ),
         );
       }
@@ -317,13 +470,31 @@ class _SplashScreenState extends State<SplashScreen>
               opacity: _fadeAnimation,
               child: ScaleTransition(
                 scale: _logoScaleAnimation,
-                child: ClipOval(
-                  child: Image.asset(
-                    'assets/file_00000000e3d47209a901dd74614a9f90.png',
-                    width: 190,
-                    height: 190,
-                    fit: BoxFit.cover,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.14),
+                            blurRadius: 24,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: ClipOval(
+                        child: Image.asset(
+                          'assets/file_00000000e3d47209a901dd74614a9f90.png',
+                          width: 176,
+                          height: 176,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

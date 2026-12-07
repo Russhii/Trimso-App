@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -94,6 +96,7 @@ class BookingList extends StatefulWidget {
 class _BookingListState extends State<BookingList> {
   late Future<List<Map<String, dynamic>>> _bookingsFuture;
   RealtimeChannel? _realtimeChannel;
+  Timer? _realtimeDebounce;
 
   @override
   void initState() {
@@ -104,6 +107,7 @@ class _BookingListState extends State<BookingList> {
 
   @override
   void dispose() {
+    _realtimeDebounce?.cancel();
     final channel = _realtimeChannel;
     _realtimeChannel = null;
     // removeChannel also unregisters the topic on the client; unsubscribe()
@@ -130,7 +134,10 @@ class _BookingListState extends State<BookingList> {
             value: userId,
           ),
           callback: (payload) {
-            _refreshList();
+            _realtimeDebounce?.cancel();
+            _realtimeDebounce = Timer(const Duration(milliseconds: 300), () {
+              _refreshList();
+            });
           },
         )
         .subscribe();
@@ -280,16 +287,12 @@ class BookingCard extends StatelessWidget {
       final shopName = shopData['name'] ?? 'Barber Shop';
       final shopAddress = shopData['address'] ?? 'Local Barber';
       final serviceName = booking['service_name'] ?? 'Service';
-<<<<<<< HEAD
       final basePrice =
           ((booking['amount_payable_to_salon'] ?? booking['price']) as num?)
                   ?.toDouble() ??
               0.0;
       final platformCharge =
           (booking['platform_booking_charge'] as num?)?.toDouble() ?? 0.0;
-=======
-      final basePrice = (booking['price'] as num?)?.toDouble() ?? 0.0;
->>>>>>> ae3954f (Save local Trimso changes)
       final bookingId = booking['id']?.toString() ?? '000';
 
       final DateTime dateTime =
@@ -307,11 +310,7 @@ class BookingCard extends StatelessWidget {
         addonsTotal += (a['price'] as num?)?.toDouble() ?? 0.0;
       }
 
-<<<<<<< HEAD
       final double grandTotal = basePrice + addonsTotal + platformCharge;
-=======
-      final double grandTotal = basePrice + addonsTotal;
->>>>>>> ae3954f (Save local Trimso changes)
       final double taxableValue = grandTotal / 1.18;
       final double gstAmount = grandTotal - taxableValue;
 
@@ -410,13 +409,9 @@ class BookingCard extends StatelessWidget {
                   },
                   data: [
                     ['Description', 'Amount (INR)'],
-<<<<<<< HEAD
                     ['$serviceName (Salon Payable)', basePrice.toStringAsFixed(2)],
                     if (platformCharge > 0)
                       ['Platform Booking Charge', platformCharge.toStringAsFixed(2)],
-=======
-                    [serviceName, basePrice.toStringAsFixed(2)],
->>>>>>> ae3954f (Save local Trimso changes)
                     ...acceptedAddons.map((addon) => [
                           'Add-on: ${addon['name']}',
                           (addon['price'] as num).toDouble().toStringAsFixed(2)
@@ -794,12 +789,13 @@ class BookingCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -809,19 +805,32 @@ class BookingCard extends StatelessWidget {
           Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.network(
-                  shopImage,
-                  width: 70,
-                  height: 70,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    width: 70,
-                    height: 70,
-                    color: Colors.grey[100],
-                    child: const Icon(Icons.store, color: Colors.grey),
-                  ),
-                ),
+                borderRadius: BorderRadius.circular(14),
+                child: shopImage.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: shopImage,
+                        width: 72,
+                        height: 72,
+                        memCacheWidth: 220,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => Container(
+                          width: 72,
+                          height: 72,
+                          color: Colors.grey[100],
+                        ),
+                        errorWidget: (_, __, ___) => Container(
+                          width: 72,
+                          height: 72,
+                          color: Colors.grey[100],
+                          child: const Icon(Icons.store, color: Colors.grey),
+                        ),
+                      )
+                    : Container(
+                        width: 72,
+                        height: 72,
+                        color: Colors.grey[100],
+                        child: const Icon(Icons.store, color: Colors.grey),
+                      ),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -905,13 +914,9 @@ class BookingCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-<<<<<<< HEAD
                   paymentStatus == 'paid'
                       ? "Platform Charge Paid Online"
                       : "Pay at Salon",
-=======
-                  paymentStatus == 'paid' ? "Paid Online" : "Pay at Salon",
->>>>>>> ae3954f (Save local Trimso changes)
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
@@ -922,7 +927,6 @@ class BookingCard extends StatelessWidget {
                   ),
                 ),
               ),
-<<<<<<< HEAD
               if (booking['amount_payable_to_salon'] != null ||
                   booking['price'] != null)
                 Text(
@@ -956,10 +960,6 @@ class BookingCard extends StatelessWidget {
                 ],
               ),
             ),
-=======
-            ],
-          ),
->>>>>>> ae3954f (Save local Trimso changes)
           if (addons.isNotEmpty) ...[
             const Divider(height: 24),
             Text(

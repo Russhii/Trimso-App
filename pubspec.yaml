@@ -69,6 +69,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+    - assets/audio/
     - .env
 
 flutter_launcher_icons:
@@ -78,9 +79,8 @@ flutter_launcher_icons:
   min_sdk_android: 21
   adaptive_icon_background: "#147D73"
   adaptive_icon_foreground: "assets/Untitled design.jpg"
-<<<<<<< HEAD
+
 
 dependency_overrides:
   image: 4.5.4
-=======
->>>>>>> ae3954f (Save local Trimso changes)
+

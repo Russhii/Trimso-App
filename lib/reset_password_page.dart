@@ -19,6 +19,13 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
   final _confirmCtrl = TextEditingController();
   bool _isLoading = false;
 
+  @override
+  void dispose() {
+    _passCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _updatePassword() async {
     if (_passCtrl.text != _confirmCtrl.text) {
       _showSnack("Passwords don't match", isError: true);
@@ -61,7 +68,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     final bool isDesktop = size.width > 600;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: bgLight,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -71,30 +78,36 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
         child: Center(
           child: SingleChildScrollView(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
+              constraints: const BoxConstraints(maxWidth: 480),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+                    const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Image.asset(
-                      'assets/images/reset_success.png',
-                      height: isDesktop ? 250 : size.height * 0.22,
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => Icon(
-                        Icons.lock_open_rounded,
-                        size: 100,
-                        color: primaryTeal.withValues(alpha: 0.2),
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: primaryTeal.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: primaryTeal.withValues(alpha: 0.25),
+                          width: 2,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.lock_reset_rounded,
+                        size: isDesktop ? 72 : 58,
+                        color: primaryTeal,
                       ),
                     ),
-                    SizedBox(height: size.height * 0.04),
+                    SizedBox(height: size.height * 0.035),
                     Text(
                       "Create New Password",
                       textAlign: TextAlign.center,
                       style: GoogleFonts.poppins(
-                          fontSize: isDesktop ? 32 : 28,
+                          fontSize: isDesktop ? 30 : 26,
                           fontWeight: FontWeight.bold,
                           color: textDark,
                           height: 1.2),
@@ -105,39 +118,43 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                       textAlign: TextAlign.center,
                       style: GoogleFonts.poppins(fontSize: 14, color: textGray),
                     ),
-                    SizedBox(height: size.height * 0.04),
+                    SizedBox(height: size.height * 0.035),
                     _PasswordField(
                       controller: _passCtrl,
                       hint: "New Password",
                       primaryColor: primaryTeal,
                       textDark: textDark,
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 18),
                     _PasswordField(
                       controller: _confirmCtrl,
                       hint: "Confirm Password",
                       primaryColor: primaryTeal,
                       textDark: textDark,
                     ),
-                    SizedBox(height: size.height * 0.05),
+                    SizedBox(height: size.height * 0.045),
                     SizedBox(
                       width: double.infinity,
-                      height: isDesktop ? 65 : 60,
+                      height: isDesktop ? 62 : 56,
                       child: ElevatedButton(
                         onPressed: _isLoading ? null : _updatePassword,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: primaryTeal,
                           elevation: 4,
-                          shadowColor: primaryTeal.withValues(alpha: 0.4),
+                          shadowColor: primaryTeal.withValues(alpha: 0.35),
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16)),
                         ),
                         child: _isLoading
-                            ? const CircularProgressIndicator(
-                                color: Colors.white)
+                            ? const SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CircularProgressIndicator(
+                                    color: Colors.white, strokeWidth: 2.5),
+                              )
                             : Text("Update Password",
                                 style: GoogleFonts.poppins(
-                                    fontSize: isDesktop ? 20 : 18,
+                                    fontSize: isDesktop ? 18 : 16,
                                     color: Colors.white,
                                     fontWeight: FontWeight.bold)),
                       ),
@@ -177,7 +194,7 @@ class _PasswordFieldState extends State<_PasswordField> {
     return TextField(
       controller: widget.controller,
       obscureText: _obscure,
-      style: GoogleFonts.poppins(color: widget.textDark, fontSize: 16),
+      style: GoogleFonts.poppins(color: widget.textDark, fontSize: 15),
       decoration: InputDecoration(
         labelText: widget.hint,
         labelStyle: const TextStyle(color: Colors.grey),
@@ -191,7 +208,7 @@ class _PasswordFieldState extends State<_PasswordField> {
         fillColor: Colors.white,
         enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(color: Colors.grey[300]!)),
+            borderSide: BorderSide(color: Colors.grey.shade300)),
         focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
             borderSide: BorderSide(color: widget.primaryColor, width: 2)),

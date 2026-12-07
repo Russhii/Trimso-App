@@ -16,6 +16,10 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
+val releaseStoreFile = keystoreProperties["storeFile"]?.let { file(it) }
+val hasValidReleaseKeystore =
+    keystorePropertiesFile.exists() && releaseStoreFile?.exists() == true
+
 android {
     namespace = "com.example.test1"
 
@@ -41,11 +45,11 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        if (hasValidReleaseKeystore) {
             create("release") {
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["keyPassword"] as String
-                storeFile = keystoreProperties["storeFile"]?.let { file(it) }
+                storeFile = releaseStoreFile
                 storePassword = keystoreProperties["storePassword"] as String
             }
         }
@@ -53,10 +57,16 @@ android {
 
     buildTypes {
         release {
-            if (keystorePropertiesFile.exists()) {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            if (hasValidReleaseKeystore) {
                 signingConfig = signingConfigs.getByName("release")
             } else {
-                // Fall back to debug signing for local development
+                // Fall back to debug signing when local upload keystore is absent
                 signingConfig = signingConfigs.getByName("debug")
             }
         }

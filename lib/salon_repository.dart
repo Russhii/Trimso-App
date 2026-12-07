@@ -3,38 +3,65 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-const _kCacheKey = 'cached_salon_list';
+const _kCacheKeyPrefix = 'cached_salon_list_v2';
 const _kCacheTtlMs = 15 * 60 * 1000;
-const _kCacheTimestampKey = 'cached_salon_list_ts';
+const _kShopListColumns =
+    'id, name, address, rating, total_reviews, is_open, image_urls, latitude, longitude, target_gender, shop_phone, owner_id, city_id, promotion_tier, promotion_expires_at, offer_is_active, offer_name, offer_description, offer_coupon_code, offer_percentage, offer_min_amount, offer_valid_until, today_offer, description, opening_hours, facilities';
+
+class _MemCacheEntry {
+  final List<Map<String, dynamic>> data;
+  final int timestampMs;
+  const _MemCacheEntry(this.data, this.timestampMs);
+}
 
 class SalonRepository {
   SalonRepository._();
   static final SalonRepository instance = SalonRepository._();
 
   final _client = Supabase.instance.client;
+  static final Map<String, _MemCacheEntry> _memCache = {};
+
+  String _cacheKey(String? gender, int limit) =>
+      '${_kCacheKeyPrefix}_${(gender ?? 'all').toLowerCase()}_$limit';
+
+  String _cacheTsKey(String? gender, int limit) =>
+      '${_cacheKey(gender, limit)}_ts';
 
   Future<List<Map<String, dynamic>>> fetchSalons({
     String? gender,
     String search = '',
     int limit = 20,
   }) async {
-    // If the cache is fresh and we're not searching, return cached data to save bandwidth
-    if (search.isEmpty && await isCacheFresh()) {
-      final cached = await _readCache();
-      if (cached.isNotEmpty) {
-        debugPrint('[SalonRepository] Returning cached salon list (cache is fresh).');
-        return _sortSalonsByPromotion(cached);
+    final key = _cacheKey(gender, limit);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    if (search.isEmpty) {
+      final mem = _memCache[key];
+      if (mem != null && nowMs - mem.timestampMs < _kCacheTtlMs) {
+        return _sortSalonsByPromotion(mem.data);
+      }
+
+      if (await isCacheFresh(gender: gender, limit: limit)) {
+        final cached = await _readCache(gender: gender, limit: limit);
+        if (cached.isNotEmpty) {
+          _memCache[key] = _MemCacheEntry(cached, nowMs);
+          debugPrint('[SalonRepository] Returning cached salon list ($key).');
+          return _sortSalonsByPromotion(cached);
+        }
       }
     }
 
     try {
       final data =
           await _fetchFromNetwork(gender: gender, search: search, limit: limit);
-      await _writeCache(data);
+      if (search.isEmpty) {
+        _memCache[key] = _MemCacheEntry(data, nowMs);
+        await _writeCache(data, gender: gender, limit: limit);
+      }
       return _sortSalonsByPromotion(data);
     } catch (e) {
       debugPrint('[SalonRepository] Network error, falling back to cache: $e');
-      final cached = await _readCache();
+      final cached = await _readCache(gender: gender, limit: limit);
       return _sortSalonsByPromotion(cached);
     }
   }
@@ -44,12 +71,13 @@ class SalonRepository {
     required String search,
   }) async {
     try {
-      final data = await _fetchFromNetwork(gender: gender, search: search, limit: 50);
+      final data =
+          await _fetchFromNetwork(gender: gender, search: search, limit: 50);
       return _sortSalonsByPromotion(data);
     } catch (e) {
       debugPrint('[SalonRepository] Search network error: $e');
 
-      final cached = await _readCache();
+      final cached = await _readCache(gender: gender, limit: 20);
       final sorted = _sortSalonsByPromotion(cached);
       if (search.isEmpty) return sorted;
       final q = search.toLowerCase();
@@ -64,7 +92,7 @@ class SalonRepository {
     try {
       return await _client
           .from('barber_shops')
-          .select('*, reviews(rating)')
+          .select(_kShopListColumns)
           .eq('id', salonId)
           .maybeSingle();
     } catch (e) {
@@ -73,16 +101,22 @@ class SalonRepository {
     }
   }
 
-  Future<bool> isCacheFresh() async {
+  Future<bool> isCacheFresh({String? gender, int limit = 20}) async {
     final prefs = await SharedPreferences.getInstance();
-    final ts = prefs.getInt(_kCacheTimestampKey) ?? 0;
+    final ts = prefs.getInt(_cacheTsKey(gender, limit)) ?? 0;
     return DateTime.now().millisecondsSinceEpoch - ts < _kCacheTtlMs;
   }
 
   Future<void> clearCache() async {
+    _memCache.clear();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kCacheKey);
-    await prefs.remove(_kCacheTimestampKey);
+    final keys = prefs
+        .getKeys()
+        .where((k) => k.startsWith(_kCacheKeyPrefix) || k.startsWith('cached_salon_list'))
+        .toList();
+    for (final k in keys) {
+      await prefs.remove(k);
+    }
   }
 
   Future<List<Map<String, dynamic>>> _fetchFromNetwork({
@@ -90,7 +124,7 @@ class SalonRepository {
     String search = '',
     int limit = 20,
   }) async {
-    var query = _client.from('barber_shops').select('*, reviews(rating)');
+    var query = _client.from('barber_shops').select(_kShopListColumns);
 
     if (gender == 'Male') {
       query = query.or('target_gender.eq.Male,target_gender.eq.Unisex');
@@ -107,41 +141,29 @@ class SalonRepository {
     return List<Map<String, dynamic>>.from(response);
   }
 
-  Future<void> _writeCache(List<Map<String, dynamic>> salons) async {
+  Future<void> _writeCache(
+    List<Map<String, dynamic>> salons, {
+    String? gender,
+    int limit = 20,
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-
-      final slim = salons
-          .map((s) => {
-                'id': s['id'],
-                'name': s['name'],
-                'address': s['address'],
-                'rating': s['rating'],
-                'is_open': s['is_open'],
-                'image_urls': s['image_urls'],
-                'latitude': s['latitude'],
-                'longitude': s['longitude'],
-                'target_gender': s['target_gender'],
-                'reviews': s['reviews'],
-                'shop_phone': s['shop_phone'],
-                'owner_id': s['owner_id'],
-                'total_reviews': s['total_reviews'],
-                'promotion_tier': s['promotion_tier'],
-                'promotion_expires_at': s['promotion_expires_at'],
-              })
-          .toList();
-      await prefs.setString(_kCacheKey, jsonEncode(slim));
+      await prefs.setString(_cacheKey(gender, limit), jsonEncode(salons));
       await prefs.setInt(
-          _kCacheTimestampKey, DateTime.now().millisecondsSinceEpoch);
+          _cacheTsKey(gender, limit), DateTime.now().millisecondsSinceEpoch);
     } catch (e) {
       debugPrint('[SalonRepository] Cache write error: $e');
     }
   }
 
-  Future<List<Map<String, dynamic>>> _readCache() async {
+  Future<List<Map<String, dynamic>>> _readCache({
+    String? gender,
+    int limit = 20,
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_kCacheKey);
+      final raw = prefs.getString(_cacheKey(gender, limit)) ??
+          prefs.getString(_cacheKey(null, limit));
       if (raw == null) return [];
       final decoded = jsonDecode(raw) as List<dynamic>;
       return decoded.cast<Map<String, dynamic>>();
@@ -151,15 +173,16 @@ class SalonRepository {
     }
   }
 
-  List<Map<String, dynamic>> _sortSalonsByPromotion(List<Map<String, dynamic>> salons) {
-    final List<Map<String, dynamic>> list = List<Map<String, dynamic>>.from(salons);
-    
+  List<Map<String, dynamic>> _sortSalonsByPromotion(
+      List<Map<String, dynamic>> salons) {
+    final List<Map<String, dynamic>> list =
+        List<Map<String, dynamic>>.from(salons);
+
     list.sort((a, b) {
-      // 1. Resolve promotion status with auto-expiration check
       final tierA = _getEffectivePromotionTier(a);
       final tierB = _getEffectivePromotionTier(b);
 
-      final weights = {
+      const weights = {
         'elite': 3,
         'premium': 2,
         'basic': 1,
@@ -172,13 +195,11 @@ class SalonRepository {
       final diff = weightB.compareTo(weightA);
       if (diff != 0) return diff;
 
-      // 2. Secondary fallback: rating (highest first)
       final ratingA = (a['rating'] as num?)?.toDouble() ?? 0.0;
       final ratingB = (b['rating'] as num?)?.toDouble() ?? 0.0;
       final ratingDiff = ratingB.compareTo(ratingA);
       if (ratingDiff != 0) return ratingDiff;
 
-      // 3. Tertiary fallback: total reviews (highest first)
       final reviewsA = (a['total_reviews'] as num?)?.toInt() ?? 0;
       final reviewsB = (b['total_reviews'] as num?)?.toInt() ?? 0;
       return reviewsB.compareTo(reviewsA);

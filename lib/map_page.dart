@@ -26,12 +26,9 @@ class _MapPickerPageState extends State<MapPickerPage> {
   bool _isLoadingGPS = false;
   List<dynamic> _searchResults = [];
   Timer? _debounce;
-<<<<<<< HEAD
   String? _detectedCity;
   String? _detectedState;
   String? _detectedCountry;
-=======
->>>>>>> ae3954f (Save local Trimso changes)
 
   @override
   void initState() {
@@ -142,11 +139,7 @@ class _MapPickerPageState extends State<MapPickerPage> {
           }
           if (addr['suburb'] != null) parts.add(addr['suburb'].toString());
 
-<<<<<<< HEAD
           final city = addr['city'] ?? addr['town'] ?? addr['village'] ?? addr['state_district'];
-=======
-          final city = addr['city'] ?? addr['town'] ?? addr['village'];
->>>>>>> ae3954f (Save local Trimso changes)
           if (city != null) {
             parts.add(city.toString());
           }
@@ -156,16 +149,12 @@ class _MapPickerPageState extends State<MapPickerPage> {
               ? parts.join(', ')
               : (data['display_name']?.toString() ?? 'Unknown location');
 
-<<<<<<< HEAD
           setState(() {
             _addressController.text = address;
             _detectedCity = city?.toString();
             _detectedState = addr['state']?.toString();
             _detectedCountry = addr['country']?.toString();
           });
-=======
-          setState(() => _addressController.text = address);
->>>>>>> ae3954f (Save local Trimso changes)
         } else {
           setState(() => _addressController.text =
               data['display_name']?.toString() ?? 'Unknown location');
@@ -482,12 +471,9 @@ class _MapPickerPageState extends State<MapPickerPage> {
                                   'address': _addressController.text.trim(),
                                   'lat': _center.latitude,
                                   'lng': _center.longitude,
-<<<<<<< HEAD
                                   'city': _detectedCity,
                                   'state': _detectedState,
                                   'country': _detectedCountry,
-=======
->>>>>>> ae3954f (Save local Trimso changes)
                                 });
                               },
                         style: ElevatedButton.styleFrom(

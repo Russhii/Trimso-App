@@ -389,7 +389,6 @@ class _OwnerModerationTrackerPageState extends State<OwnerModerationTrackerPage>
       separatorBuilder: (context, index) => const SizedBox(height: 16),
       itemBuilder: (context, index) {
         return Container(
-<<<<<<< HEAD
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(20),
@@ -405,22 +404,6 @@ class _OwnerModerationTrackerPageState extends State<OwnerModerationTrackerPage>
                   color: Colors.grey.shade100,
                   borderRadius:
                       const BorderRadius.vertical(top: Radius.circular(20)),
-=======
-          height: 190,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.grey.shade100),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                height: 38,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
->>>>>>> ae3954f (Save local Trimso changes)
                 ),
               ),
               Padding(
@@ -428,7 +411,6 @@ class _OwnerModerationTrackerPageState extends State<OwnerModerationTrackerPage>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-<<<<<<< HEAD
                     Container(
                         height: 16, width: 140, color: Colors.grey.shade200),
                     const SizedBox(height: 12),
@@ -436,24 +418,14 @@ class _OwnerModerationTrackerPageState extends State<OwnerModerationTrackerPage>
                         height: 48,
                         width: double.infinity,
                         color: Colors.grey.shade100),
-=======
-                    Container(height: 18, width: 150, color: Colors.grey.shade100),
-                    const SizedBox(height: 12),
-                    Container(height: 48, width: double.infinity, color: Colors.grey.shade50),
->>>>>>> ae3954f (Save local Trimso changes)
                     const SizedBox(height: 12),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-<<<<<<< HEAD
                         Container(
                             height: 12, width: 110, color: Colors.grey.shade200),
                         Container(
                             height: 12, width: 60, color: Colors.grey.shade200),
-=======
-                        Container(height: 12, width: 120, color: Colors.grey.shade100),
-                        Container(height: 12, width: 70, color: Colors.grey.shade100),
->>>>>>> ae3954f (Save local Trimso changes)
                       ],
                     ),
                   ],

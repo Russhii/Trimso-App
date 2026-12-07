@@ -19,6 +19,11 @@ class OpeningHoursEditorPage extends StatefulWidget {
 }
 
 class _OpeningHoursEditorPageState extends State<OpeningHoursEditorPage> {
+  static const Color primaryTeal = Color(0xFF147D73);
+  static const Color bgLight = Color(0xFFF8FAFC);
+  static const Color textDark = Color(0xFF1E293B);
+  static const Color textGray = Color(0xFF64748B);
+
   TimeOfDay? _startTime;
   TimeOfDay? _endTime;
   bool _isSaving = false;
@@ -80,8 +85,8 @@ class _OpeningHoursEditorPageState extends State<OpeningHoursEditorPage> {
       ticksLength: 15,
       ticksColor: Colors.grey,
       backgroundColor: Colors.white,
-      handlerColor: const Color(0xFF147D73),
-      selectedColor: const Color(0xFF147D73).withValues(alpha: 0.2),
+      handlerColor: primaryTeal,
+      selectedColor: primaryTeal.withValues(alpha: 0.2),
     );
 
     if (range != null && mounted) {
@@ -128,17 +133,24 @@ class _OpeningHoursEditorPageState extends State<OpeningHoursEditorPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: bgLight,
       appBar: AppBar(
+        backgroundColor: primaryTeal,
+        foregroundColor: Colors.white,
+        elevation: 0,
         title: Text("Edit Opening Hours",
             style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
         actions: [
           if (_isSaving)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 16),
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
+              child: Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                      color: Colors.white, strokeWidth: 2.5),
+                ),
               ),
             )
           else
@@ -148,7 +160,8 @@ class _OpeningHoursEditorPageState extends State<OpeningHoursEditorPage> {
                 "Save",
                 style: GoogleFonts.poppins(
                   color: Colors.white,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
                 ),
               ),
             ),
@@ -159,26 +172,26 @@ class _OpeningHoursEditorPageState extends State<OpeningHoursEditorPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            const SizedBox(height: 40),
+            const SizedBox(height: 32),
             Text(
               "Your salon opens from",
-              style: GoogleFonts.poppins(fontSize: 18, color: Colors.grey[700]),
+              style: GoogleFonts.poppins(
+                  fontSize: 17, fontWeight: FontWeight.w500, color: textDark),
             ),
-            const SizedBox(height: 40),
+            const SizedBox(height: 28),
             GestureDetector(
               onTap: _pickTimeRange,
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(24),
                   border: Border.all(
-                      color: const Color(0xFF147D73).withValues(alpha: 0.4),
-                      width: 2),
+                      color: primaryTeal.withValues(alpha: 0.35), width: 1.5),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF147D73).withValues(alpha: 0.08),
+                      color: primaryTeal.withValues(alpha: 0.08),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -191,52 +204,89 @@ class _OpeningHoursEditorPageState extends State<OpeningHoursEditorPage> {
                       children: [
                         Expanded(
                             child:
-                                _TimeDisplay(time: _startTime, label: "Open")),
+                                _timeDisplay(time: _startTime, label: "Open")),
                         const Padding(
                           padding: EdgeInsets.symmetric(horizontal: 12),
                           child: Icon(Icons.arrow_right_alt_rounded,
-                              size: 36, color: Colors.grey),
+                              size: 36, color: textGray),
                         ),
                         Expanded(
                             child:
-                                _TimeDisplay(time: _endTime, label: "Close")),
+                                _timeDisplay(time: _endTime, label: "Close")),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    Text(
-                      "Tap circle to change",
-                      style: GoogleFonts.poppins(
-                          fontSize: 14, color: Colors.grey[500]),
+                    const SizedBox(height: 20),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: primaryTeal.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        "Tap card to change opening hours",
+                        style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: primaryTeal),
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 48),
+            const SizedBox(height: 32),
             Text(
               "This setting applies to all days.\nPer-day customization coming soon.",
               textAlign: TextAlign.center,
-              style: GoogleFonts.poppins(fontSize: 14, color: Colors.grey[600]),
+              style: GoogleFonts.poppins(fontSize: 13, color: textGray),
             ),
+            const Spacer(),
+            SizedBox(
+              width: double.infinity,
+              height: 54,
+              child: ElevatedButton(
+                onPressed: _isSaving ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primaryTeal,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16)),
+                  elevation: 0,
+                ),
+                child: _isSaving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2.5),
+                      )
+                    : Text(
+                        "Save Opening Hours",
+                        style: GoogleFonts.poppins(
+                            fontSize: 16, fontWeight: FontWeight.w600),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 16),
           ],
         ),
       ),
     );
   }
 
-  Widget _TimeDisplay({required TimeOfDay? time, required String label}) {
+  Widget _timeDisplay({required TimeOfDay? time, required String label}) {
     return Column(
       children: [
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
             time?.format(context) ?? '--:--',
-            style:
-                GoogleFonts.poppins(fontSize: 32, fontWeight: FontWeight.w700),
+            style: GoogleFonts.poppins(
+                fontSize: 30, fontWeight: FontWeight.w700, color: textDark),
           ),
         ),
-        Text(label,
-            style: GoogleFonts.poppins(fontSize: 14, color: Colors.grey[600])),
+        Text(label, style: GoogleFonts.poppins(fontSize: 13, color: textGray)),
       ],
     );
   }
